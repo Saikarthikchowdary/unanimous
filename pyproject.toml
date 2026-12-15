@@ -19,3 +19,6 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "seed: uses the real seed data from seed_dir; skipped when the seed folder is not on this machine",
+]

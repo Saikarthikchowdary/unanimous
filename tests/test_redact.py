@@ -31,3 +31,20 @@ def test_nested_structures_are_cleaned():
 def test_long_text_is_shortened_with_a_count():
     assert shorten("x" * 310, limit=300).endswith("...(+10 chars)")
     assert shorten("short") == "short"
+
+
+def test_named_secrets_in_plain_text_keep_the_name_and_hide_the_value():
+    assert redact_text("api_key = abc12345xyz") == f"api_key = {MASK}"
+    assert redact_text('password: "hunter22"') == f'password: "{MASK}"'
+    assert redact_text("Vendor API Key: LUM-9f8e7d6c") == f"Vendor API Key: {MASK}"
+    assert redact_text("token=xyz98765, next") == f"token={MASK}, next"
+
+
+def test_ordinary_sentences_with_those_words_are_left_alone():
+    text = "The token budget is fine and the password policy changed."
+    assert redact_text(text) == text
+
+
+def test_other_well_known_key_shapes_are_masked():
+    assert MASK in redact_text("aws AKIAIOSFODNN7EXAMPLE here")
+    assert MASK in redact_text("gh token ghp_abcdefghijklmnopqrstuvwx12")

@@ -100,6 +100,19 @@ python -m pytest  # no network, no API key, never touches data/ or your config
 Use `python -m pytest` rather than plain `pytest`: it always runs the pytest inside this
 project's venv, even if another Python on the machine has its own pytest on the PATH.
 
+### Seed tests (real sample data)
+
+Tests in `tests/seed/` use the seed data (Meera Iyer's world). They run only on a machine where
+`seed_dir` in `config.toml` points at the seed folder, and are skipped elsewhere.
+
+```powershell
+python -m pytest -m seed -v       # only the seed tests
+assistant seed check              # is seed_dir pointing at a complete seed folder?
+assistant seed import --old-todo  # load seed notes/tasks/events/conversations into your database
+```
+If `test_import_has_no_problems` fails, its message lists the file, record and keys it could not
+read. See `docs/seed-tests.md` for what each milestone tests with the seed.
+
 ## Project layout
 
 ```

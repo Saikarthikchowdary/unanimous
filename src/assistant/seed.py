@@ -1,14 +1,31 @@
-"""Seed data: the fictional world of Meera Iyer used for demos and scenarios.
+"""Seed data: the fictional world of Meera Iyer, used for demos, scenarios and seed tests.
 
 The seed folder is NOT part of the repository. Each machine points the `seed_dir` setting
 at its own copy (in config.toml), so the same code works on every machine.
 
-This module only checks that the folder is there and has the expected shape
-(from "Seed Data Guide and Folder Structure"). Importing the records comes later,
-once the file formats have been confirmed.
+Two jobs:
+1. check_seed()  - is the folder there, with the layout from the seed guide?
+2. import_seed() - load notes, tasks, events and conversations into the database.
+
+The importer is deliberately tolerant: the seed guide does not document field names, so it
+accepts the usual spellings (title/name/subject, body/content/text, start/start_at/dtstart...).
+It never guesses silently: a record it cannot understand is reported as a *problem* that names
+the file, the record and the keys it found, and the record is skipped.
 """
 
+import csv
+import json
+import re
+import uuid
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from assistant.storage import NotFoundError, StorageError
+
+# The seed guide's reference frame: "today is early March 2026, time zone Asia/Kolkata".
+SEED_TIMEZONE = "Asia/Kolkata"
 
 # Key files and folders from the seed guide's folder structure. A trailing "/" means a folder.
 SEED_LAYOUT = [
@@ -34,6 +51,8 @@ SEED_LAYOUT = [
 ]
 
 
+# ======================= 1. checking the folder =======================
+
 def check_seed(seed_dir: Path) -> dict:
     """Report whether the seed folder exists and which expected items are present."""
     seed_dir = Path(seed_dir)
@@ -54,3 +73,330 @@ def seed_status_line(seed_dir: Path) -> str:
     if report["missing"]:
         return f"{report['path']}  (found, but {len(report['missing'])} expected item(s) missing)"
     return f"{report['path']}  (ok, {len(report['found'])} expected items found)"
+
+
+# ======================= 2. reading files tolerantly =======================
+
+def read_json(path: Path):
+    # utf-8-sig also accepts files saved with a BOM (common on Windows).
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def records_in(data, preferred_keys=()) -> list[dict]:
+    """Find the list of records in a JSON document: a top-level list, or a list under a key."""
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, dict)]
+    if isinstance(data, dict):
+        for key in preferred_keys:
+            if isinstance(data.get(key), list):
+                return [item for item in data[key] if isinstance(item, dict)]
+        for value in data.values():
+            if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+                return value
+        return [data]
+    return []
+
+
+def pick(record: dict, *names, default=None):
+    """First non-empty value among several possible field names (case-insensitive)."""
+    lowered = {str(k).lower(): v for k, v in record.items()}
+    for name in names:
+        value = lowered.get(name.lower())
+        if value not in (None, "", [], {}):
+            return value
+    return default
+
+
+def stable_id(kind: str, source: str) -> str:
+    """The same seed record always gets the same id, so re-importing never duplicates."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"seed:{kind}:{source}").hex
+
+
+def parse_seed_time(value, timezone: str = SEED_TIMEZONE) -> datetime | None:
+    """Accept ISO strings (with or without offset, 'T' or space), dates, and {"dateTime": ...} dicts.
+    Times without a zone are taken to be in `timezone` (the seed's reference zone)."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, dict):                           # e.g. {"dateTime": "...", "timeZone": "..."}
+        timezone = pick(value, "timeZone", "timezone", "tz", default=timezone)
+        value = pick(value, "dateTime", "datetime", "date", "value")
+        if value is None:
+            return None
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, date):
+        moment = datetime.combine(value, time())
+    else:
+        text = str(value).strip().replace("Z", "+00:00")
+        try:
+            moment = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=ZoneInfo(timezone))
+    return moment
+
+
+def _is_clock(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"\d{1,2}:\d{2}(:\d{2})?", value.strip()) is not None
+
+
+def _pad_clock(value: str) -> str:
+    hours, rest = value.strip().split(":", 1)
+    return f"{int(hours):02d}:{rest}"
+
+
+def normalise_title(title: str) -> str:
+    return re.sub(r"[\W_]+", " ", title.lower()).strip()
+
+
+STATUS_MAP = {
+    "todo": "todo", "to do": "todo", "open": "todo", "pending": "todo", "new": "todo", "not started": "todo",
+    "reopened": "todo", "backlog": "todo",
+    "in_progress": "in_progress", "in progress": "in_progress", "in-progress": "in_progress", "doing": "in_progress",
+    "started": "in_progress", "ongoing": "in_progress", "blocked": "in_progress", "waiting": "in_progress",
+    "done": "done", "completed": "done", "complete": "done", "closed": "done", "finished": "done",
+    "cancelled": "cancelled", "canceled": "cancelled", "dropped": "cancelled", "wontdo": "cancelled",
+}
+PRIORITY_MAP = {
+    "low": "low", "p3": "low", "p4": "low", "3": "low",
+    "normal": "normal", "medium": "normal", "med": "normal", "p2": "normal", "2": "normal",
+    "high": "high", "p1": "high", "important": "high", "1": "high",
+    "urgent": "urgent", "critical": "urgent", "p0": "urgent", "0": "urgent",
+}
+ROLE_MAP = {
+    "user": "user", "human": "user", "meera": "user", "me": "user",
+    "assistant": "assistant", "ai": "assistant", "bot": "assistant", "claude": "assistant",
+    "system": "system", "tool": "tool",
+}
+
+
+# ======================= 3. importing into the database =======================
+
+@dataclass
+class ImportReport:
+    created: dict = field(default_factory=dict)
+    already_there: dict = field(default_factory=dict)
+    problems: list = field(default_factory=list)
+
+    def count(self, bucket: str, kind: str) -> None:
+        target = self.created if bucket == "created" else self.already_there
+        target[kind] = target.get(kind, 0) + 1
+
+
+def _keys(record: dict) -> list:
+    return sorted(str(k) for k in record)
+
+
+def _create_once(repo, values: dict, record_id: str, report: ImportReport, kind: str):
+    try:
+        repo.get(record_id, include_deleted=True)
+        report.count("already_there", kind)
+        return False
+    except NotFoundError:
+        pass
+    repo.create(values, actor="seed-import", record_id=record_id)
+    report.count("created", kind)
+    return True
+
+
+def note_values(record: dict) -> dict | None:
+    body = pick(record, "body", "content", "text", "note", "markdown", "description", default="")
+    title = pick(record, "title", "name", "subject", "heading")
+    if not title and body:
+        title = str(body).strip().splitlines()[0][:80]
+    if not title:
+        return None
+    tags = pick(record, "tags", "labels", "categories", default=[])
+    if isinstance(tags, str):
+        tags = [t.strip() for t in tags.split(",") if t.strip()]
+    return {"title": str(title), "body": str(body), "tags": [str(t) for t in tags]}
+
+
+def task_values(record: dict, timezone: str) -> tuple[dict | None, str | None]:
+    title = pick(record, "title", "name", "task", "summary", "subject", "description")
+    if not title:
+        return None, "no title field"
+    values = {"title": str(title)}
+    notes = pick(record, "notes", "details", "description", "body")
+    if notes and notes != title:
+        values["notes"] = str(notes)
+    raw_status = pick(record, "status", "state")
+    if raw_status is None and isinstance(pick(record, "done", "completed"), bool):
+        raw_status = "done" if pick(record, "done", "completed") else "todo"
+    if raw_status is not None:
+        status = STATUS_MAP.get(str(raw_status).strip().lower())
+        if status is None:
+            return None, f"unknown status {raw_status!r}"
+        values["status"] = status
+    raw_priority = pick(record, "priority", "prio", "importance")
+    if raw_priority is not None:
+        priority = PRIORITY_MAP.get(str(raw_priority).strip().lower())
+        if priority is None:
+            return None, f"unknown priority {raw_priority!r}"
+        values["priority"] = priority
+    raw_due = pick(record, "due_at", "due", "due_date", "deadline", "dueDate")
+    if raw_due is not None:
+        due = parse_seed_time(raw_due, timezone)
+        if due is None:
+            return None, f"unreadable due date {raw_due!r}"
+        values["due_at"] = due
+    return values, None
+
+
+def event_values(record: dict, timezone: str) -> tuple[dict | None, str | None]:
+    title = pick(record, "title", "summary", "name", "subject")
+    if not title:
+        return None, "no title field"
+    zone = pick(record, "timezone", "time_zone", "tz", "timeZone", default=timezone)
+    try:
+        ZoneInfo(str(zone))
+    except Exception:
+        return None, f"unknown time zone {zone!r}"
+    raw_start = pick(record, "start_at", "start", "starts_at", "start_time", "begin", "dtstart", "time")
+    raw_end = pick(record, "end_at", "end", "ends_at", "end_time", "finish", "dtend")
+    day = pick(record, "date", "day")
+    end_was_clock = _is_clock(raw_end)
+    if day:                                       # {"date": "2026-03-02", "start": "22:30", "end": "01:15"}
+        raw_start = f"{day}T{_pad_clock(raw_start)}" if _is_clock(raw_start) else (raw_start or day)
+        raw_end = f"{day}T{_pad_clock(raw_end)}" if end_was_clock else raw_end
+    start = parse_seed_time(raw_start, str(zone))
+    if start is None:
+        return None, f"unreadable start {raw_start!r}"
+    all_day = bool(pick(record, "all_day", "allDay", "all-day", default=False)) or (
+        isinstance(raw_start, str) and len(raw_start.strip()) == 10)
+    end = parse_seed_time(raw_end, str(zone))
+    if end is None:
+        minutes = pick(record, "duration_minutes", "duration_min", "duration", default=None)
+        if all_day:
+            end = start + timedelta(days=1)
+        elif isinstance(minutes, (int, float)):
+            end = start + timedelta(minutes=minutes)
+        else:
+            end = start + timedelta(hours=1)
+    elif all_day and end <= start:
+        end = start + timedelta(days=1)
+    elif end <= start and end_was_clock:
+        end = end + timedelta(days=1)             # ends after midnight, e.g. a late-night flight
+    if end <= start:
+        return None, f"ends before it starts ({raw_start!r} -> {raw_end!r})"
+    values = {"title": str(title), "start_at": start, "end_at": end, "timezone": str(zone)}
+    location = pick(record, "location", "place", "where")
+    if location:
+        values["location"] = str(location)
+    recurrence = pick(record, "recurrence", "rrule", "repeat", "recurring", "repeats")
+    if recurrence:
+        values["recurrence"] = recurrence if isinstance(recurrence, str) else json.dumps(recurrence)
+    return values, None
+
+
+def conversation_parts(data, fallback_title: str) -> tuple[str, list[tuple[str, str]], str | None]:
+    record = data if isinstance(data, dict) else {}
+    raw_messages = data if isinstance(data, list) else pick(record, "messages", "turns", "conversation", "dialog")
+    if not isinstance(raw_messages, list):
+        return fallback_title, [], f"no message list (keys: {_keys(record)})"
+    title = str(pick(record, "title", "topic", "subject", "name", default=fallback_title))
+    messages = []
+    for index, message in enumerate(raw_messages):
+        if not isinstance(message, dict):
+            return title, [], f"message {index} is not an object"
+        raw_role = str(pick(message, "role", "speaker", "from", "author", "sender", default="user")).strip().lower()
+        role = ROLE_MAP.get(raw_role, "user" if raw_role else None)
+        content = pick(message, "content", "text", "message", "body", "utterance")
+        if not content:
+            return title, [], f"message {index} has no text (keys: {_keys(message)})"
+        messages.append((role, str(content)))
+    return title, messages, None
+
+
+def import_seed(store, seed_dir: Path, timezone: str = SEED_TIMEZONE) -> ImportReport:
+    """Load notes, tasks, events and conversations. Safe to run again: nothing is duplicated."""
+    seed_dir = Path(seed_dir)
+    report = ImportReport()
+
+    def each(path: Path, preferred: tuple):
+        if not path.exists():
+            report.problems.append(f"{path.relative_to(seed_dir).as_posix()}: file not found")
+            return []
+        try:
+            return records_in(read_json(path), preferred)
+        except (ValueError, OSError) as exc:
+            report.problems.append(f"{path.relative_to(seed_dir).as_posix()}: cannot read JSON ({exc})")
+            return []
+
+    for index, record in enumerate(each(seed_dir / "notes" / "notes.json", ("notes", "items"))):
+        source = str(pick(record, "id", "note_id", default=index))
+        values = note_values(record)
+        if values is None:
+            report.problems.append(f"notes/notes.json record {source}: no title or body (keys: {_keys(record)})")
+            continue
+        _safe(report, f"notes/notes.json record {source}",
+              lambda: _create_once(store.notes, values, stable_id("note", source), report, "note"))
+
+    for index, record in enumerate(each(seed_dir / "tasks" / "tasks.json", ("tasks", "items"))):
+        source = str(pick(record, "id", "task_id", default=index))
+        values, problem = task_values(record, timezone)
+        if problem:
+            report.problems.append(f"tasks/tasks.json record {source}: {problem} (keys: {_keys(record)})")
+            continue
+        _safe(report, f"tasks/tasks.json record {source}",
+              lambda: _create_once(store.tasks, values, stable_id("task", source), report, "task"))
+
+    for index, record in enumerate(each(seed_dir / "calendar" / "events.json", ("events", "items"))):
+        source = str(pick(record, "id", "event_id", "uid", default=index))
+        values, problem = event_values(record, timezone)
+        if problem:
+            report.problems.append(f"calendar/events.json record {source}: {problem} (keys: {_keys(record)})")
+            continue
+        _safe(report, f"calendar/events.json record {source}",
+              lambda: _create_once(store.events, values, stable_id("event", source), report, "event"))
+
+    for path in sorted((seed_dir / "conversations").glob("*.json")):
+        try:
+            data = read_json(path)
+        except (ValueError, OSError) as exc:
+            report.problems.append(f"conversations/{path.name}: cannot read JSON ({exc})")
+            continue
+        title, messages, problem = conversation_parts(data, path.stem)
+        if problem:
+            report.problems.append(f"conversations/{path.name}: {problem}")
+            continue
+        conversation_id = stable_id("conversation", path.name)
+
+        def load_conversation():
+            if _create_once(store.conversations, {"title": title}, conversation_id, report, "conversation"):
+                for role, content in messages:
+                    store.conversations.add_message(conversation_id, role, content)
+                    report.count("created", "message")
+
+        _safe(report, f"conversations/{path.name}", load_conversation)
+    return report
+
+
+def import_old_todo_csv(store, csv_path: Path, timezone: str = SEED_TIMEZONE) -> ImportReport:
+    """Import an export from an older to-do tool. Tasks whose title already exists are NOT
+    imported again (duplicates across the two sources are reported, not doubled)."""
+    report = ImportReport()
+    existing = {normalise_title(t["title"]) for t in store.tasks.list_items(limit=100_000)}
+    existing |= {normalise_title(t["title"]) for t in store.tasks.list_items(deleted=True, limit=100_000)}
+    with open(csv_path, encoding="utf-8-sig", newline="") as file:
+        for index, row in enumerate(csv.DictReader(file), start=2):         # row 1 is the header
+            values, problem = task_values({k: v for k, v in row.items() if k}, timezone)
+            if problem:
+                report.problems.append(f"{Path(csv_path).name} line {index}: {problem} (columns: {sorted(row)})")
+                continue
+            key = normalise_title(values["title"])
+            if key in existing:
+                report.count("already_there", "task")
+                continue
+            existing.add(key)
+            _safe(report, f"{Path(csv_path).name} line {index}",
+                  lambda: _create_once(store.tasks, values, stable_id("todo-csv", key), report, "task"))
+    return report
+
+
+def _safe(report: ImportReport, where: str, action) -> None:
+    try:
+        action()
+    except StorageError as exc:
+        report.problems.append(f"{where}: {exc}")

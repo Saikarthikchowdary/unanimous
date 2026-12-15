@@ -35,10 +35,20 @@ hides SQL, schema migrations, search, change history with restore, a conflict ru
 ## Assumptions
 - One user, one process writing at a time most of the time (SQLite allows one writer at once).
 - Messages are append-only (not edited), so they need no history.
-- Seed data formats are unknown on this machine; a seed loader is deferred until the files are available.
+- Seed data formats are unknown on this machine; the seed loader (`assistant seed import`) accepts common field spellings and reports anything it cannot read (see docs/seed-tests.md).
 
 ## Done when
 - `pytest` creates databases only in temp folders; all tests pass.
 - Upgrade/downgrade/upgrade works; a database from migration 0001 with data upgrades and keeps it.
 - Notes can be found by search, edited, restored to an older version; the merge/conflict tests pass.
 - Retention preview and apply behave as the plain-language rules say, and are recorded in observability.
+
+## Seed items used
+Chosen from the Seed Data Guide's M2 row; tests in `tests/seed/test_m2_seed.py` (see `docs/seed-tests.md`).
+| Seed item | Situation | Expected behaviour (decided before testing) |
+|---|---|---|
+| `notes/notes.json`, `conversations/*.json` | "I wrote something useful months ago" | everything imported, found by search, an old wording can be restored |
+| `tasks/tasks.json` + `tasks/old-todo-export.csv` | tasks from two tools | the old export adds no duplicates of known tasks |
+| a seed task | a job and the user edit it at once | different fields merge, the same field is a conflict |
+| `calendar/events.json` | times across zones and midnight | every event ends after it starts and is stored in UTC |
+| the whole import | re-running an import | importing twice creates nothing new |

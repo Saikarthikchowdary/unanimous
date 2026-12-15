@@ -127,7 +127,9 @@ class Repository:
 
     # ---------- public operations ----------
 
-    def create(self, values: dict, actor: str = "user") -> dict:
+    def create(self, values: dict, actor: str = "user", record_id: str | None = None) -> dict:
+        """record_id: only for imports that need a stable id (e.g. seed data), so that
+        importing the same file twice finds the existing record instead of duplicating it."""
         values = self._clean(values, creating=True)
         # Fill in simple column defaults now (e.g. status="todo") so _check sees real values.
         for column in self.model.__table__.columns:
@@ -136,6 +138,8 @@ class Repository:
         with observability.track("store.create", kind=self.kind, actor=actor) as extra:
             with self.db.session() as session:
                 row = self.model(**values)
+                if record_id is not None:
+                    row.id = record_id
                 self._check(row, set(values))
                 session.add(row)
                 session.flush()                  # assigns id and version 1

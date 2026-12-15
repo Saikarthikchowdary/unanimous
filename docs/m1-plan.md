@@ -42,3 +42,12 @@ Settings, shared domain terms, safe logging, the observability recorder, a test 
 - Changing `log_level` in `config.toml` takes effect without restart; changing `data_dir` does not and says so.
 - A fake API key never appears in any log or run file (test).
 - The README alone is enough for a newcomer to set up and run tests.
+## Seed items used (added after the seed data became available on the second machine)
+Chosen from the Seed Data Guide's M1 row; tests in `tests/seed/test_m1_seed.py` (see `docs/seed-tests.md`).
+| Seed item | Situation | Expected behaviour (decided before testing) |
+|---|---|---|
+| `samples/text-snippets-mixed.txt` | odd characters, long pasted text | stored and logged unchanged (only invisible control characters removed), searchable, never cut in storage; run records shortened |
+| secret-looking values anywhere in the seed | Tomas borrows the laptop | never appear in logs or run records (masked as `***`) |
+| `profile/settings-profiles.json` | Priya's typo | a profile either loads or fails with an error that names the setting |
+| `profile/profile.json` | what "normal" is for Meera | her time zone is accepted by the settings |
+| `notes/notes.json` | a day-one note still opens | release-1 shaped notes upgrade and open |

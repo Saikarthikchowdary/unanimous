@@ -46,3 +46,15 @@ def test_check_command_shows_seed_status(tmp_path, capsys):
             "--set", f"data_dir={tmp_path / 'data'}", "--set", f"seed_dir={tmp_path / 'nowhere'}"]
     main([*base, "check"])
     assert "seed data   :" in capsys.readouterr().out
+
+
+def test_seed_import_command_loads_and_reports(tmp_path, capsys):
+    from tests.test_seed_import import make_seed
+
+    seed = make_seed(tmp_path / "seed")
+    base = ["--config", str(tmp_path / "none.toml"), "--env-file", str(tmp_path / "none.env"),
+            "--set", f"data_dir={tmp_path / 'data'}", "--set", f"seed_dir={seed}"]
+    assert main([*base, "seed", "import"]) == 0
+    assert "'note': 2" in capsys.readouterr().out
+    assert main([*base, "seed", "import"]) == 0
+    assert "created      : nothing" in capsys.readouterr().out

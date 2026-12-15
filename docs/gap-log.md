@@ -26,3 +26,7 @@
 | G22 | M2 | Seed data loader | Deferred until the seed files are available on this machine | Their exact formats are unknown; guessing would produce a loader that does not fit |
 | G23 | All | G8 resolved: is seed data committed? | No. `seed-data/` is git-ignored; each machine sets `seed_dir` in its own config.toml; `assistant seed check` verifies the folder against the guide's layout | Keeps fake keys away from GitHub secret scanning; works on machines with different user folders |
 | G24 | All | Plain `pytest` ran another Python's pytest on the second laptop | README says `python -m pytest` | Always uses the venv's own pytest |
+| G25 | All | Should tests use the real seed data? | Yes, as separate `seed`-marked tests in tests/seed/, skipped where the seed folder is missing | Seed guide asks for seed-based scenarios; the brief requires a clean checkout to pass without it |
+| G26 | M1–M2 | Seed field names are undocumented | Tolerant importer (common spellings) that reports unknown shapes with file, record and keys | Lets the seed tests run on the seed machine without guessing silently |
+| G27 | M1 | Key-like values sit inside ordinary text in the seed | Redaction also masks `name = value` / `name: value` secrets and AWS/GitHub/Slack key shapes | Seed guide: "treat key-like values as if they were real when you think about logs" |
+| G28 | M2 | Importing the same seed twice | Stable ids derived from seed ids (uuid5): re-import finds existing records | Demos and tests can re-run safely |

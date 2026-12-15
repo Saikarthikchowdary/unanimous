@@ -7,6 +7,7 @@
     assistant retention rules|preview|apply
     assistant search TEXT                full-text search over notes, tasks and messages
     assistant seed check                 is seed_dir pointing at a complete seed folder?
+    assistant seed import [--old-todo]   load seed notes, tasks, events, conversations (safe to repeat)
     assistant --set log_level=DEBUG ...  override any non-secret setting for this run only
 """
 
@@ -16,7 +17,7 @@ import sys
 from assistant import observability
 from assistant.bootstrap import open_data, start
 from assistant.domain import utc_now
-from assistant.seed import check_seed, seed_status_line
+from assistant.seed import check_seed, import_old_todo_csv, import_seed, seed_status_line
 from assistant.settings import LIVE_SETTINGS, SECRET_SETTINGS, Settings, SettingsError, setting_sources
 
 
@@ -56,7 +57,8 @@ def build_parser() -> argparse.ArgumentParser:
     find.add_argument("text", nargs="+")
 
     seed = commands.add_parser("seed", help="seed (sample) data")
-    seed.add_argument("action", choices=["check"])
+    seed.add_argument("action", choices=["check", "import"])
+    seed.add_argument("--old-todo", action="store_true", help="also import tasks/old-todo-export.csv")
     return parser
 
 
@@ -142,7 +144,29 @@ def cmd_search(settings, words: list[str]) -> int:
     return 0
 
 
-def cmd_seed(settings) -> int:
+def cmd_seed_import(settings, old_todo: bool) -> int:
+    if not check_seed(settings.seed_dir)["exists"]:
+        print(f"seed folder not found: {settings.seed_dir} (set seed_dir in config.toml)", file=sys.stderr)
+        return 1
+    store = open_data(settings)
+    try:
+        reports = [import_seed(store, settings.seed_dir, settings.timezone)]
+        if old_todo:
+            reports.append(import_old_todo_csv(store, settings.seed_dir / "tasks" / "old-todo-export.csv",
+                                               settings.timezone))
+    finally:
+        store.close()
+    for report in reports:
+        print("created      :", report.created or "nothing")
+        print("already there:", report.already_there or "nothing")
+        for problem in report.problems:
+            print("  PROBLEM", problem)
+    return 1 if any(r.problems for r in reports) else 0
+
+
+def cmd_seed(settings, action: str = "check", old_todo: bool = False) -> int:
+    if action == "import":
+        return cmd_seed_import(settings, old_todo)
     report = check_seed(settings.seed_dir)
     print(f"seed_dir: {report['path']}")
     if not report["exists"]:
@@ -175,5 +199,5 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "retention":
             return cmd_retention(settings, args.action)
         if args.command == "seed":
-            return cmd_seed(settings)
+            return cmd_seed(settings, args.action, args.old_todo)
         return cmd_search(settings, args.text)
