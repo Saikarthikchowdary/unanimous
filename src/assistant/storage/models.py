@@ -73,6 +73,10 @@ class Event(VersionedRecord, Base):
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
     location: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     recurrence: Mapped[str | None] = mapped_column(Text)                    # RRULE text, used from M3
+    # One-off changes to single occurrences of a repeating event (added in migration 0003).
+    # Key = the occurrence's ORIGINAL local start "YYYY-MM-DDTHH:MM" in the event's time zone.
+    # Value = {"cancelled": true}  or  {"start_at": "...", "end_at": "..."} (moved).
+    exceptions: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
 
 class Note(VersionedRecord, Base):
@@ -140,3 +144,31 @@ class RecordHistory(Base):
     changed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
 
     __table_args__ = (Index("ix_history_entity", "entity_type", "entity_id", "version", unique=True),)
+
+
+class IdempotencyRecord(Base):
+    """A write request that carried an Idempotency-Key, and the answer it got (migration 0003).
+    A retry with the same key gets the same answer instead of doing the work twice."""
+
+    __tablename__ = "idempotency_keys"
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    state: Mapped[str] = mapped_column(String(20), nullable=False)          # in_progress / done
+    status_code: Mapped[int | None] = mapped_column(Integer)
+    response: Mapped[dict | None] = mapped_column(JSON)                     # {"body": ..., "headers": {...}}
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now, index=True)
+
+
+class HookDelivery(Base):
+    """What each local script was told, and whether it worked (migration 0003)."""
+
+    __tablename__ = "hook_deliveries"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    hook: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    event: Mapped[str] = mapped_column(String(50), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)         # pending / delivered / failed
+    exit_code: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

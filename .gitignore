@@ -19,3 +19,6 @@ data/
 
 # --- Seed (sample) data: each machine points seed_dir at its own copy ---
 seed-data/
+
+# --- Packaging output (pip install .) ---
+build/

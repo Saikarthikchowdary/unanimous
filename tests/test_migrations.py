@@ -18,7 +18,7 @@ def test_new_database_is_created_at_the_latest_version(tmp_path):
     db = tmp_path / "a.db"
     backup = migrate.upgrade(db, tmp_path / "backups")
     assert backup is None                                    # nothing to back up yet
-    assert migrate.current_revision(db) == migrate.head_revision() == "0002"
+    assert migrate.current_revision(db) == migrate.head_revision() == "0003"
 
 
 def test_migrated_schema_matches_the_models(tmp_path):
@@ -42,7 +42,7 @@ def test_upgrade_downgrade_upgrade_round_trip(tmp_path):
     migrate.downgrade(db, tmp_path / "backups", "base")
     assert migrate.current_revision(db) is None
     migrate.upgrade(db, tmp_path / "backups")
-    assert migrate.current_revision(db) == "0002"
+    assert migrate.current_revision(db) == migrate.head_revision()
 
 
 def test_old_database_keeps_its_data_and_gets_converted(tmp_path):
@@ -73,3 +73,18 @@ def test_downgrade_always_makes_a_backup(tmp_path):
     migrate.upgrade(db, tmp_path / "backups")
     backup = migrate.downgrade(db, tmp_path / "backups", "0001")
     assert backup.exists() and "before-downgrade-to-0001" in backup.name
+
+
+def test_events_from_before_m3_get_no_exceptions(tmp_path):
+    db = tmp_path / "a.db"
+    migrate.upgrade(db, tmp_path / "backups", "0002")
+    with raw(db) as conn:
+        conn.execute("INSERT INTO events (id, version, created_at, updated_at, project_id, title, start_at, end_at, "
+                     "timezone, location, recurrence) VALUES ('e1', 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00', "
+                     "NULL, 'Standup', '2026-03-02 04:00:00', '2026-03-02 04:15:00', 'Asia/Kolkata', '', NULL)")
+    migrate.upgrade(db, tmp_path / "backups")
+    with raw(db) as conn:
+        assert conn.execute("SELECT exceptions FROM events WHERE id = 'e1'").fetchone()[0] == "{}"
+    migrate.downgrade(db, tmp_path / "backups", "0002")                 # and back again keeps the event
+    with raw(db) as conn:
+        assert conn.execute("SELECT title FROM events WHERE id = 'e1'").fetchone()[0] == "Standup"

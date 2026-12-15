@@ -1,6 +1,7 @@
 """Application settings: where they come from, which one wins, and live reload."""
 
 import difflib
+import re
 import logging
 import os
 import tomllib
@@ -18,6 +19,40 @@ class SettingsError(Exception):
     """A setting is missing or has a value we cannot use."""
 
 
+# Things a hook can be told about (see assistant/hooks.py). "task.*" or "*" match several.
+HOOK_EVENTS = {
+    "task.created", "task.updated", "task.completed", "task.reopened", "task.deleted", "task.undeleted",
+    "event.created", "event.updated", "event.deleted", "event.undeleted", "event.occurrence_changed",
+}
+_NAME_PATTERN = r"^[A-Za-z0-9_-]{1,40}$"
+
+
+class HookConfig(BaseModel):
+    """One local script to tell about changes. Example in config.toml:
+
+        [[hooks]]
+        name = "on-task-done"
+        events = ["task.completed"]
+        command = ["python", 'C:\\scripts\\task_done.py']
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(pattern=_NAME_PATTERN)
+    events: list[str] = Field(min_length=1)
+    command: list[str] = Field(min_length=1)
+    timeout_seconds: int = Field(default=10, ge=1, le=300)
+
+    @field_validator("events")
+    @classmethod
+    def _known_events(cls, values: list[str]) -> list[str]:
+        for value in values:
+            prefix = value[:-1] if value.endswith("*") else None
+            if value not in HOOK_EVENTS and not (prefix is not None and any(e.startswith(prefix) for e in HOOK_EVENTS)):
+                raise ValueError(f"unknown hook event {value!r}; known: {sorted(HOOK_EVENTS)}")
+        return values
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -29,6 +64,11 @@ class Settings(BaseModel):
     trash_days: int = Field(default=30, ge=1, le=365)
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1024, le=65535)
+    # --- M3: local API ---
+    workspaces: dict[str, Path] = {}         # name -> folder the assistant may touch (nothing else)
+    hooks: list[HookConfig] = []
+    rate_limit_per_minute: int = Field(default=300, ge=1, le=100_000)
+    max_request_kb: int = Field(default=1024, ge=1, le=102_400)
     api_token: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
 
@@ -44,6 +84,14 @@ class Settings(BaseModel):
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("unknown time zone (a valid example: 'Asia/Kolkata')")
+        return value
+
+    @field_validator("workspaces")
+    @classmethod
+    def _workspace_names(cls, value: dict) -> dict:
+        for name in value:
+            if not re.fullmatch(_NAME_PATTERN, name):
+                raise ValueError(f"workspace name {name!r}: use letters, digits, '-' or '_' (max 40)")
         return value
 
     @property
@@ -63,7 +111,7 @@ class Settings(BaseModel):
         return self.data_dir / "backups"
 
 
-LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days"}
+LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days", "rate_limit_per_minute", "max_request_kb"}
 SECRET_SETTINGS = {"api_token", "anthropic_api_key"}
 
 ENV_NAMES = {name: f"ASSISTANT_{name.upper()}" for name in Settings.model_fields}

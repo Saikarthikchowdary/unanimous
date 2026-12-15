@@ -343,7 +343,7 @@ class TaskRepository(Repository):
 
 class EventRepository(Repository):
     kind, model = "event", Event
-    editable = {"project_id", "title", "start_at", "end_at", "timezone", "location", "recurrence"}
+    editable = {"project_id", "title", "start_at", "end_at", "timezone", "location", "recurrence", "exceptions"}
     required = {"title", "start_at", "end_at"}
     text_fields = {"title", "location"}
     title_field = "title"
@@ -355,6 +355,10 @@ class EventRepository(Repository):
             ZoneInfo(row.timezone)
         except (ZoneInfoNotFoundError, ValueError):
             raise DataValidationError(f"event: unknown time zone {row.timezone!r}") from None
+        if row.exceptions is None:
+            row.exceptions = {}
+        if not isinstance(row.exceptions, dict):
+            raise DataValidationError("event: exceptions must be an object")
 
 
 class NoteRepository(Repository):
