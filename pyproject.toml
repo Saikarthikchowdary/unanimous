@@ -8,6 +8,9 @@ version = "0.1.0"
 description = "Local-first desktop assistant backend and agent layer"
 requires-python = ">=3.12"
 
+[project.scripts]
+assistant = "assistant.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

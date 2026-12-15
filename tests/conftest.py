@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from assistant import observability
+from assistant import observability, settings
 from assistant.logging_setup import APP_LOGGER
 from assistant.settings import ENV_NAMES
 
@@ -22,6 +22,7 @@ def isolated_run(tmp_path):
     recorder = observability.start_run(tmp_path / "runs", command="pytest")
     yield recorder
     observability._recorder = None
+    settings._store = None
 
 
 @pytest.fixture(autouse=True)

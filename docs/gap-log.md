@@ -10,3 +10,10 @@
 | G6 | M5 | Only one provider key (Claude) | Fallback between Claude models; second provider built but disabled | Meets the requirement without a second paid key |
 | G7 | All | Seed data not available on the dev machine yet | Tests use our own fixtures in tests/fixtures; demos read seed data from the `seed_dir` setting | Tests must not depend on real data; demos stay portable |
 | G8 | All | Is seed data committed? | Decide after inspecting it (fake keys may trip GitHub secret scanning) | Avoid a blocked push or leaking key-like strings |
+| G9 | M1 | Can secrets go in config.toml or on the command line? | No: refused with an error; secrets only in .env / environment | Keeps keys in one git-ignored place; avoids shell history; M5 requires keys from .env |
+| G10 | M1 | What if a live edit to config.toml is invalid? | Ignore it, keep the old settings, log an error | A typo mid-month must not crash a running assistant |
+| G11 | M1 | Library choices | Dropped pydantic-settings for plain pydantic + python-dotenv with our own merge; added tzdata | Precedence visible in one list; Windows has no timezone database |
+| G12 | M1 | What does "cost" mean before any LLM exists? | `cost_usd` is on every entry, null when there is none; run summaries total it | M5 fills it in without changing the format |
+| G13 | M1 | What may observability store? | Event names, status, timings, cost, short masked details; never message/note bodies or secrets; text cut to 300 chars | "Keep sensitive data out of what it stores" |
+| G14 | M1 | Which date groups the run folders? | UTC date | Same rule as all stored times; avoids DST/travel ambiguity |
+| G15 | M1 | How do old saved records stay readable? | schema_version on every model + step-by-step upgrade functions; newer-than-known versions refused clearly | "A note saved on the first day still has to open" |
