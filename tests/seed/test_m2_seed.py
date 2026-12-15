@@ -98,11 +98,14 @@ def test_a_job_and_the_user_editing_the_same_seed_task(imported):
         pytest.skip("no tasks in the seed")
     task = tasks[0]
     seen = task["version"]
-    store.tasks.update(task["id"], {"priority": "high"}, expected_version=seen, actor="job:triage")
+    # Use priorities this task does NOT have yet: setting the value it already has changes nothing,
+    # and then there is nothing to conflict with. (Which task comes first varies between runs.)
+    by_job, by_user = [p for p in ("high", "low", "urgent", "normal") if p != task["priority"]][:2]
+    store.tasks.update(task["id"], {"priority": by_job}, expected_version=seen, actor="job:triage")
     merged = store.tasks.update(task["id"], {"title": task["title"] + " (checked)"}, expected_version=seen)
-    assert merged["priority"] == "high" and merged["title"].endswith("(checked)")
+    assert merged["priority"] == by_job and merged["title"].endswith("(checked)")
     with pytest.raises(ConflictError):
-        store.tasks.update(task["id"], {"priority": "low"}, expected_version=seen)
+        store.tasks.update(task["id"], {"priority": by_user}, expected_version=seen)
 
 
 def test_deleting_and_restoring_a_seed_note_keeps_it_searchable(imported):

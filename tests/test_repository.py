@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -151,3 +151,30 @@ def test_a_failure_part_way_leaves_nothing_behind(store, monkeypatch):
     with store.db.session() as session:
         from sqlalchemy import text
         assert session.execute(text("SELECT count(*) FROM record_history")).scalar() == 0
+
+
+# ---------- order when times tie (Windows' clock can return the same time for many saves) ----------
+
+def test_paging_through_a_list_shows_every_record_exactly_once(store):
+    """With equal updated_at times the database may return ties in any order, so pages could
+    repeat or skip records. The id breaks ties (gap G46)."""
+    from assistant.storage.models import Task
+    created = {store.tasks.create({"title": f"task {i}"})["id"] for i in range(40)}
+    with store.db.session() as session:                                        # all saved "at once"
+        session.execute(Task.__table__.update().values(updated_at=datetime(2026, 3, 2, 4, 0, tzinfo=UTC)))
+    seen = [t["id"] for offset in range(0, 40, 7) for t in store.tasks.list_items(limit=7, offset=offset)]
+    assert sorted(seen) == sorted(created)
+    assert [t["id"] for t in store.tasks.list_items(limit=40)] == [t["id"] for t in store.tasks.list_items(limit=40)]
+
+
+def test_messages_keep_the_order_they_were_added_in_even_at_the_same_clock_time(store, monkeypatch):
+    from assistant.storage import repository
+    frozen = datetime(2026, 3, 2, 4, 0, tzinfo=UTC)
+    monkeypatch.setattr(repository, "utc_now", lambda: frozen)
+    conversation = store.conversations.create({"title": "order"})
+    for number in range(50):
+        store.conversations.add_message(conversation["id"], "user", f"message {number}")
+    messages = store.conversations.messages(conversation["id"])
+    assert [m["content"] for m in messages] == [f"message {n}" for n in range(50)]
+    times = [m["created_at"] for m in messages]
+    assert times == sorted(times) and len(set(times)) == 50                    # strictly increasing

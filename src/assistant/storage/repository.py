@@ -4,11 +4,11 @@ Callers pass and receive plain dictionaries. They never see SQLAlchemy sessions 
 so storage can change without the rest of the system noticing.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -162,7 +162,9 @@ class Repository:
         query = query.where(self.model.deleted_at.is_not(None) if deleted else self.model.deleted_at.is_(None))
         for name, value in filters.items():
             query = query.where(getattr(self.model, name) == value)
-        query = query.order_by(self.model.updated_at.desc()).limit(limit).offset(offset)
+        # The id breaks ties: Windows' clock often gives many saves the same time, and SQL does not
+        # promise any order for ties - pages could otherwise repeat or skip records (gap G46).
+        query = query.order_by(self.model.updated_at.desc(), self.model.id.desc()).limit(limit).offset(offset)
         with self.db.session() as session:
             return [self._to_dict(row) for row in session.scalars(query)]
 
@@ -412,7 +414,15 @@ class ConversationRepository(Repository):
         with observability.track("store.add_message", conversation_id=conversation_id, role=role):
             with self.db.session() as session:
                 self._get_row(session, conversation_id)          # must exist and not be in the trash
-                message = Message(conversation_id=conversation_id, role=role, content=clean_text(content))
+                # Messages are read back in time order, so each one gets a time later than the one
+                # before it, even when the clock has not moved on (coarse on Windows; gap G46).
+                created_at = utc_now()
+                last = session.scalar(select(func.max(Message.created_at))
+                                      .where(Message.conversation_id == conversation_id))
+                if last is not None and created_at <= last:
+                    created_at = last + timedelta(microseconds=1)
+                message = Message(conversation_id=conversation_id, role=role, content=clean_text(content),
+                                  created_at=created_at)
                 session.add(message)
                 session.flush()
                 search.index_record(session, "message", message.id, "", message.content)
