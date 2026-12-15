@@ -1,0 +1,10 @@
+Plain English line.
+Hindi: केरल सूची — मीरा की यात्रा
+Hinglish: kal ka leave approve ho gaya, expenses bhi bhej diye
+Accents: café, naïve, résumé, São Paulo
+Emoji with joiners: 👩‍💻 🧑🏽‍🚀 ✈️ 🇮🇳
+Right-to-left: مرحبا بالعالم
+Greek and maths: Ελληνικά, ∑ x² ≤ 10
+Quotes and dashes: “smart quotes” ‘single’ – en — em
+Zero-width space here:​<-there
+Tab	separated	values
