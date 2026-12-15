@@ -1,6 +1,7 @@
 """The access boundary: nothing outside the named workspaces, and no hint that it exists."""
 
 import os
+import sys
 
 import pytest
 
@@ -74,13 +75,22 @@ def test_listing_hides_hidden_entries_and_sorts_any_script(world):
 def test_link_from_inside_to_outside_is_invisible(world):
     files, boundary = world
     link = files / "workspace" / "shortcut"
-    try:
-        link.symlink_to(files / "accountant", target_is_directory=True)
-    except OSError:
-        pytest.skip("this Windows account may not create symbolic links")
+    _link_folder(link, files / "accountant")
     assert "shortcut" not in [e["name"] for e in boundary.list_dir("work")]
     with pytest.raises(NotFound):
         boundary.resolve("work", "shortcut/tax.csv")
+
+
+def _link_folder(link, target):
+    """A folder link. Windows lets only admins (or Developer Mode) make symbolic links, but any
+    user can make a *junction*, which leads elsewhere just the same - so test with that instead."""
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        import _winapi                                    # part of Python on Windows
+        _winapi.CreateJunction(str(target), str(link))
 
 
 def test_unknown_or_missing_workspace(world, tmp_path):
