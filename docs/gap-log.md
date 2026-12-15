@@ -24,3 +24,5 @@
 | G20 | M2 | Are messages editable? | No, append-only; no history needed | A conversation is a record of what was said |
 | G21 | M2 | How do upgrades stay safe? | Automatic backup before every schema change; foreign keys off during, checked after | SQLite cannot run all DDL in one transaction; table rebuilds would fire cascades |
 | G22 | M2 | Seed data loader | Deferred until the seed files are available on this machine | Their exact formats are unknown; guessing would produce a loader that does not fit |
+| G23 | All | G8 resolved: is seed data committed? | No. `seed-data/` is git-ignored; each machine sets `seed_dir` in its own config.toml; `assistant seed check` verifies the folder against the guide's layout | Keeps fake keys away from GitHub secret scanning; works on machines with different user folders |
+| G24 | All | Plain `pytest` ran another Python's pytest on the second laptop | README says `python -m pytest` | Always uses the venv's own pytest |

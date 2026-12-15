@@ -95,8 +95,10 @@ data/
 ## Tests
 
 ```powershell
-pytest            # no network, no API key, never touches data/ or your config
+python -m pytest  # no network, no API key, never touches data/ or your config
 ```
+Use `python -m pytest` rather than plain `pytest`: it always runs the pytest inside this
+project's venv, even if another Python on the machine has its own pytest on the PATH.
 
 ## Project layout
 

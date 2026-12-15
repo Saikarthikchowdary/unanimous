@@ -6,6 +6,7 @@
     assistant db downgrade REVISION      go back to an earlier schema (backup first)
     assistant retention rules|preview|apply
     assistant search TEXT                full-text search over notes, tasks and messages
+    assistant seed check                 is seed_dir pointing at a complete seed folder?
     assistant --set log_level=DEBUG ...  override any non-secret setting for this run only
 """
 
@@ -15,6 +16,7 @@ import sys
 from assistant import observability
 from assistant.bootstrap import open_data, start
 from assistant.domain import utc_now
+from assistant.seed import check_seed, seed_status_line
 from assistant.settings import LIVE_SETTINGS, SECRET_SETTINGS, Settings, SettingsError, setting_sources
 
 
@@ -52,6 +54,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     find = commands.add_parser("search", help="search notes, tasks and messages")
     find.add_argument("text", nargs="+")
+
+    seed = commands.add_parser("seed", help="seed (sample) data")
+    seed.add_argument("action", choices=["check"])
     return parser
 
 
@@ -64,6 +69,7 @@ def cmd_check(settings, sources) -> int:
         print(f"{name:<18} {shown:<28} {sources[name]:<22} {applies}")
     print()
     print(f"data folder : {settings.data_dir.resolve()}")
+    print(f"seed data   : {seed_status_line(settings.seed_dir)}")
     print(f"logs        : {settings.logs_dir.resolve()}")
     print(f"this run    : {observability.get_recorder().run_dir.resolve()}")
     return 0
@@ -136,6 +142,20 @@ def cmd_search(settings, words: list[str]) -> int:
     return 0
 
 
+def cmd_seed(settings) -> int:
+    report = check_seed(settings.seed_dir)
+    print(f"seed_dir: {report['path']}")
+    if not report["exists"]:
+        print("NOT FOUND. Set it in config.toml, e.g.  seed_dir = 'C:\\Users\\you\\Downloads\\seed-data'",
+              file=sys.stderr)
+        return 1
+    for item in report["found"]:
+        print(f"  ok       {item}")
+    for item in report["missing"]:
+        print(f"  MISSING  {item}")
+    return 0 if not report["missing"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -154,4 +174,6 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_db(settings, args.action, args.revision)
         if args.command == "retention":
             return cmd_retention(settings, args.action)
+        if args.command == "seed":
+            return cmd_seed(settings)
         return cmd_search(settings, args.text)

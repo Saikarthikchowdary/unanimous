@@ -16,3 +16,6 @@ data/
 *.db
 *.sqlite3
 *.log
+
+# --- Seed (sample) data: each machine points seed_dir at its own copy ---
+seed-data/
