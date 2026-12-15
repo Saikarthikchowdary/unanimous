@@ -157,3 +157,23 @@ def test_event_starting_in_a_daylight_saving_gap_moves_forward_and_keeps_its_len
     assert event["start_at"] == datetime(2026, 3, 8, 7, 30, tzinfo=UTC)          # 03:30 New York (EDT)
     assert event["end_at"] == datetime(2026, 3, 8, 8, 30, tzinfo=UTC)            # one hour, as planned
     assert any("does not exist" in w for w in report.warnings)
+
+
+def test_repeat_rule_given_as_an_object_with_skipped_dates(store, tmp_path):
+    """The real seed's shape: "recurrence": {"rrule": "...", "exdates": [...]} (gap G45)."""
+    write_json(tmp_path / "seed" / "calendar" / "events.json", [
+        {"id": "ev-001", "title": "Standup", "timezone": "Asia/Kolkata", "attendees": ["Meera"],
+         "start": "2026-03-02T10:00:00", "end": "2026-03-02T10:30:00",
+         "recurrence": {"rrule": "FREQ=WEEKLY;BYDAY=MO;COUNT=4",
+                        "exdates": ["2026-03-09", "2026-03-16T10:00:00", "2026-03-17"]}},
+        {"id": "ev-002", "title": "Review", "timezone": "Asia/Kolkata",
+         "start": "2026-03-04T15:00:00", "end": "2026-03-04T16:00:00",
+         "recurrence": "RRULE:FREQ=WEEKLY;COUNT=3\nEXDATE:20260311T093000Z"}])    # 15:00 IST in UTC
+    report = import_seed(store, tmp_path / "seed")
+    assert not [p for p in report.problems if "events.json" in p]
+    events = {e["title"]: e for e in store.events.list_items()}
+    assert events["Standup"]["recurrence"] == "FREQ=WEEKLY;BYDAY=MO;COUNT=4"
+    assert events["Standup"]["exceptions"] == {"2026-03-09T10:00": {"cancelled": True},
+                                               "2026-03-16T10:00": {"cancelled": True}}
+    assert any("2026-03-17" in w for w in report.warnings)                        # not a Monday: left out
+    assert events["Review"]["exceptions"] == {"2026-03-11T15:00": {"cancelled": True}}

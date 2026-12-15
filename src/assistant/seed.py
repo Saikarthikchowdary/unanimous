@@ -22,7 +22,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from assistant.recurrence import RecurrenceError, normalise_rule, validate_event
+from assistant.recurrence import RULE_KEYS, RecurrenceError, normalise_rule, validate_event
 from assistant.storage import NotFoundError, StorageError
 
 # The seed guide's reference frame: "today is early March 2026, time zone Asia/Kolkata".
@@ -302,25 +302,81 @@ def event_values(record: dict, timezone: str, warnings: list | None = None) -> t
     if location:
         values["location"] = str(location)
     raw_rule = pick(record, "recurrence", "rrule", "repeat", "recurring", "repeats")
+    raw_rule, skipped_dates = _split_rule(raw_rule)
     if raw_rule and raw_rule is not True:
         try:
             values["recurrence"] = normalise_rule(raw_rule)
         except RecurrenceError as exc:
             return None, str(exc)
-    raw_exceptions = pick(record, "exceptions", "exdates", "exdate", "overrides", "modified_occurrences",
-                          "moved_occurrences", "cancelled_dates", "skip")
-    if raw_exceptions:
+    raw_exceptions = pick(record, *EXCEPTION_KEYS)
+    exceptions = {}
+    for raw in (raw_exceptions, skipped_dates):
+        if not raw:
+            continue
         if not values.get("recurrence"):
             return None, "has exceptions but no repeat rule"
-        exceptions, problem = _seed_exceptions(raw_exceptions, start, str(zone))
+        found, problem = _seed_exceptions(raw, start, str(zone))
         if problem:
             return None, problem
-        values["exceptions"] = exceptions
+        exceptions.update(found)
+    if exceptions:
+        values["exceptions"] = _keep_real_occurrences(values, exceptions, warnings)
     try:
         validate_event(values)
     except (RecurrenceError, ValueError) as exc:
         return None, str(exc)
     return values, None
+
+
+EXCEPTION_KEYS = ("exceptions", "exdates", "exdate", "overrides", "modified_occurrences",
+                  "moved_occurrences", "cancelled_dates", "skip")
+
+
+def _split_rule(raw):
+    """The rule and its skipped dates may arrive together:
+    {"rrule": "FREQ=WEEKLY;BYDAY=MO", "exdates": [...]} or "RRULE:FREQ=...\nEXDATE:20260316T090000".
+    Returns (rule, skipped dates or None)."""
+    if isinstance(raw, dict):
+        lowered = {str(k).lower(): v for k, v in raw.items()}
+        rule = next((lowered[k] for k in RULE_KEYS if lowered.get(k)), None)
+        if rule is not None:
+            skipped = [lowered[k] for k in EXCEPTION_KEYS if lowered.get(k)]
+            flat = [d for group in skipped for d in (group if isinstance(group, list) else [group])]
+            return rule, flat or None
+    if isinstance(raw, str) and "EXDATE" in raw.upper():
+        rule_lines, skipped = [], []
+        for line in raw.replace(";EXDATE", "\nEXDATE").splitlines():
+            if line.strip().upper().startswith("EXDATE"):
+                values = line.split(":", 1)[-1]
+                skipped += [_ical_to_iso(v) for v in values.split(",") if v.strip()]
+            elif line.strip():
+                rule_lines.append(line.strip())
+        return "\n".join(rule_lines), skipped or None
+    return raw, None
+
+
+def _ical_to_iso(value: str) -> str:
+    """20260316T090000(Z) or 20260316 -> ISO text that parse_seed_time understands."""
+    value = value.strip()
+    found = re.fullmatch(r"(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?", value)
+    if not found:
+        return value
+    y, mo, d, h, mi, s, z = found.groups()
+    return f"{y}-{mo}-{d}" if h is None else f"{y}-{mo}-{d}T{h}:{mi}:{s}{'+00:00' if z else ''}"
+
+
+def _keep_real_occurrences(values: dict, exceptions: dict, warnings: list | None) -> dict:
+    """An exception for a time the series never has would make the whole event unusable;
+    drop just that exception and say so (gap G45)."""
+    kept = {}
+    for key, change in exceptions.items():
+        try:
+            validate_event({**values, "exceptions": {key: change}})
+            kept[key] = change
+        except (RecurrenceError, ValueError) as exc:
+            if warnings is not None:
+                warnings.append(f"exception left out: {exc}")
+    return kept
 
 
 def _exists(moment: datetime) -> bool:

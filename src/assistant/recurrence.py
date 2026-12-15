@@ -34,6 +34,9 @@ class RecurrenceError(ValueError):
 
 # ---------- reading rules ----------
 
+RULE_KEYS = ("rrule", "rule", "pattern")
+
+
 def normalise_rule(value) -> str | None:
     """Accept RRULE text ("FREQ=WEEKLY;BYDAY=MO", with or without "RRULE:") or a simple dict /
     JSON such as {"freq": "weekly", "byday": ["MO"], "count": 5}. Returns RRULE text or None."""
@@ -56,6 +59,13 @@ def normalise_rule(value) -> str | None:
             return text.upper() if "UNTIL" not in text.upper() else text
     if isinstance(value, dict):
         lowered = {str(k).lower(): v for k, v in value.items()}
+        inner = next((lowered[k] for k in RULE_KEYS if lowered.get(k)), None)
+        if inner is not None and not (lowered.get("freq") or lowered.get("frequency")):
+            extra = sorted(set(lowered) - set(RULE_KEYS))      # {"rrule": "FREQ=..."} wrapped in an object
+            if extra:
+                raise RecurrenceError(f"repeat rule object has more than a rule: {extra}; "
+                                      "give skipped or moved dates as exceptions")
+            return normalise_rule(inner)
         freq = lowered.get("freq") or lowered.get("frequency")
         if not freq:
             raise RecurrenceError(f"repeat rule has no frequency: {sorted(lowered)}")

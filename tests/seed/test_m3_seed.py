@@ -3,7 +3,7 @@
 Read-only: nothing in the seed folder is changed. Skipped when the seed folder is not on this machine.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 from itertools import combinations
 from zoneinfo import ZoneInfo
 
@@ -11,7 +11,7 @@ import pytest
 
 from assistant.boundary import is_hidden
 from assistant.recurrence import find_clashes
-from assistant.seed import SEED_TIMEZONE, import_seed, parse_seed_time, pick, read_json, records_in
+from assistant.seed import SEED_REFERENCE_DAY, SEED_TIMEZONE, import_seed, parse_seed_time, pick, read_json, records_in
 from assistant.timephrases import parse_phrase
 
 pytestmark = pytest.mark.seed
@@ -127,9 +127,38 @@ def test_time_phrases_are_right_or_honestly_not_understood(seed_dir):
         if not ok:
             wrong.append(f"{phrase!r}: expected {expected}, got {ours.isoformat()}")
     if checked == 0:
-        pytest.skip(f"no phrase with a reference and an expected answer; keys seen: {sorted(keys_seen)}")
+        _phrases_without_answers(records, keys_seen)
+        return
     print(f"\ntime phrases: {understood}/{checked} understood, {len(wrong)} wrong")
     assert wrong == [], "confidently wrong answers:\n" + "\n".join(wrong)
+
+
+def _phrases_without_answers(records, keys_seen):
+    """The seed may give only the phrases (no reference time, no expected answer). Then: read each
+    one against the seed's "today" (gap G44) and check every answer is sane - within a year of it,
+    and never a crash. With -s the answers are printed for a person to check."""
+    zone = ZoneInfo(SEED_TIMEZONE)
+    reference = datetime.combine(SEED_REFERENCE_DAY, time(9), tzinfo=zone)
+    lines, insane = [], []
+    for record in records:
+        phrase = pick(record, "phrase", "text", "input", "utterance", "expression")
+        if not phrase:
+            continue
+        answer = parse_phrase(str(phrase), reference, SEED_TIMEZONE)
+        if answer is None:
+            lines.append(f"  {phrase!r:45} -> not understood (asks again)")
+            continue
+        at = answer["at"]
+        all_day = " (all day)" if answer["all_day"] else ""
+        lines.append(f"  {phrase!r:45} -> {at.astimezone(zone):%a %Y-%m-%d %H:%M}{all_day}")
+        if not (reference - timedelta(days=366) <= at <= reference + timedelta(days=366)):
+            insane.append(f"{phrase!r} -> {at.isoformat()}")
+    if not lines:
+        pytest.skip(f"no phrases found; keys seen: {sorted(keys_seen)}")
+    understood = sum("not understood" not in line for line in lines)
+    print(f"\ntime phrases (the seed gives no expected answers; reference {reference:%a %Y-%m-%d %H:%M} IST): "
+          f"{understood}/{len(lines)} understood\n" + "\n".join(lines))
+    assert insane == [], "answers more than a year away:\n" + "\n".join(insane)
 
 
 # ---------- files/: the "only my work folder" promise ----------

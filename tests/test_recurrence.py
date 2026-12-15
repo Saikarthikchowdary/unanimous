@@ -109,3 +109,12 @@ def test_clashes_use_real_time_not_wall_clock():
     items = [o for e in (a, b, c) for o in occurrences(e, *MARCH)]
     pairs = {frozenset((x["first"]["event_id"], x["second"]["event_id"])) for x in find_clashes(items)}
     assert pairs == {frozenset({"b", "c"})}
+
+
+def test_rule_wrapped_in_an_object():
+    import pytest
+
+    from assistant.recurrence import RecurrenceError, normalise_rule
+    assert normalise_rule({"rrule": "RRULE:FREQ=WEEKLY;BYDAY=MO"}) == "FREQ=WEEKLY;BYDAY=MO"
+    with pytest.raises(RecurrenceError, match="more than a rule"):                  # never drop dates silently
+        normalise_rule({"rrule": "FREQ=WEEKLY", "exdates": ["2026-03-09"]})
