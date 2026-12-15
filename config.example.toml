@@ -1,0 +1,23 @@
+# Local Assistant settings. Copy this file to config.toml and edit it.
+# Secrets (API key, API token) do NOT go here: put them in .env.
+# Precedence (lowest -> highest): defaults < config.toml < .env < environment variables < --set overrides
+
+# Where all your data lives (database, logs, run records). RESTART needed after changing.
+# On Windows use single quotes so backslashes are kept as-is, e.g. 'D:\assistant-data'
+data_dir = "data"
+
+# Where the seed (sample) data lives. RESTART needed.
+seed_dir = "seed-data"
+
+# Your time zone (IANA name). Changes apply LIVE.
+timezone = "Asia/Kolkata"
+
+# DEBUG, INFO, WARNING or ERROR. Changes apply LIVE.
+log_level = "INFO"
+
+# How many days old data is kept (used from M2). Changes apply LIVE.
+retention_days = 365
+
+# Local API address (used from M3). 127.0.0.1 = only this computer. RESTART needed.
+host = "127.0.0.1"
+port = 8765

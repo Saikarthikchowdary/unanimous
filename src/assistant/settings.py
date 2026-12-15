@@ -1,0 +1,179 @@
+"""Application settings: where they come from, which one wins, and live reload."""
+
+import difflib
+import logging
+import os
+import tomllib
+from pathlib import Path
+from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from dotenv import dotenv_values
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+
+logger = logging.getLogger(__name__)
+
+
+class SettingsError(Exception):
+    """A setting is missing or has a value we cannot use."""
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    data_dir: Path = Path("data")
+    seed_dir: Path = Path("seed-data")
+    timezone: str = "Asia/Kolkata"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    retention_days: int = Field(default=365, ge=1, le=3650)
+    host: str = "127.0.0.1"
+    port: int = Field(default=8765, ge=1024, le=65535)
+    api_token: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _uppercase_level(cls, value):
+        return value.upper() if isinstance(value, str) else value
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("unknown time zone (a valid example: 'Asia/Kolkata')")
+        return value
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "assistant.db"
+
+    @property
+    def runs_dir(self) -> Path:
+        return self.data_dir / "runs"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+
+LIVE_SETTINGS = {"log_level", "timezone", "retention_days"}
+SECRET_SETTINGS = {"api_token", "anthropic_api_key"}
+
+ENV_NAMES = {name: f"ASSISTANT_{name.upper()}" for name in Settings.model_fields}
+ENV_NAMES["anthropic_api_key"] = "ANTHROPIC_API_KEY"
+
+
+def _read_toml(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        with path.open("rb") as file:
+            values = tomllib.load(file)
+    except tomllib.TOMLDecodeError as exc:
+        raise SettingsError(f"{path} is not valid TOML: {exc}") from None
+
+    problems = []
+    for key in values:
+        if key in SECRET_SETTINGS:
+            problems.append(f"'{key}' is a secret and must not be in {path.name}; put it in .env")
+        elif key not in Settings.model_fields:
+            match = difflib.get_close_matches(key, Settings.model_fields, n=1)
+            hint = f" Did you mean '{match[0]}'?" if match else ""
+            problems.append(f"unknown setting '{key}' in {path.name}.{hint}")
+    if problems:
+        raise SettingsError("Problems in config file:\n  - " + "\n  - ".join(problems))
+    return values
+
+
+def _pick_env(source) -> dict:
+    return {field: source[env] for field, env in ENV_NAMES.items() if source.get(env)}
+
+
+def _explain(exc: ValidationError, origin: dict) -> str:
+    lines = ["Some settings are invalid:"]
+    for error in exc.errors():
+        name = str(error["loc"][0]) if error["loc"] else "?"
+        shown = "***" if name in SECRET_SETTINGS else repr(error.get("input"))
+        source = origin.get(name, "default")
+        lines.append(f"  - {name} = {shown} (from {source}): {error['msg']}")
+    return "\n".join(lines)
+
+
+def load_settings(config_file="config.toml", env_file=".env", overrides=None) -> Settings:
+    layers = [
+        ("config file", _read_toml(Path(config_file))),
+        (".env file", _pick_env(dotenv_values(env_file))),
+        ("environment variable", _pick_env(os.environ)),
+        ("override", dict(overrides or {})),
+    ]
+    merged, origin = {}, {}
+    for source_name, values in layers:
+        for key, value in values.items():
+            merged[key] = value
+            origin[key] = source_name
+    try:
+        return Settings(**merged)
+    except ValidationError as exc:
+        raise SettingsError(_explain(exc, origin)) from None
+
+
+def require_anthropic_key(settings: Settings) -> str:
+    if settings.anthropic_api_key is None:
+        raise SettingsError(
+            "ANTHROPIC_API_KEY is not set. Add it to your .env file (see .env.example) and start again."
+        )
+    return settings.anthropic_api_key.get_secret_value()
+
+
+class SettingsStore:
+    """Holds the current settings and reloads config.toml when the file changes."""
+
+    def __init__(self, config_file="config.toml", env_file=".env", overrides=None):
+        self.config_file = Path(config_file)
+        self.env_file = Path(env_file)
+        self.overrides = dict(overrides or {})
+        self._settings = load_settings(self.config_file, self.env_file, self.overrides)
+        self._mtime = self._config_mtime()
+
+    def _config_mtime(self) -> int | None:
+        return self.config_file.stat().st_mtime_ns if self.config_file.exists() else None
+
+    def get(self) -> Settings:
+        if self._config_mtime() != self._mtime:
+            self.reload()
+        return self._settings
+
+    def reload(self) -> None:
+        self._mtime = self._config_mtime()
+        try:
+            new = load_settings(self.config_file, self.env_file, self.overrides)
+        except SettingsError as exc:
+            logger.error("Config change ignored, keeping previous settings. %s", exc)
+            return
+
+        changed = {n for n in Settings.model_fields if getattr(new, n) != getattr(self._settings, n)}
+        live = changed & LIVE_SETTINGS
+        needs_restart = changed - LIVE_SETTINGS
+
+        if live:
+            self._settings = self._settings.model_copy(update={n: getattr(new, n) for n in live})
+            logger.info("Settings updated live: %s", sorted(live))
+        if needs_restart:
+            logger.warning("Changed but need a restart to apply: %s", sorted(needs_restart))
+
+
+_store: SettingsStore | None = None
+
+
+def init_settings(config_file="config.toml", env_file=".env", overrides=None) -> Settings:
+    global _store
+    _store = SettingsStore(config_file, env_file, overrides)
+    return _store.get()
+
+
+def get_settings() -> Settings:
+    if _store is None:
+        init_settings()
+    return _store.get()
