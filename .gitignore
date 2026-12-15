@@ -1,0 +1,18 @@
+# --- Python build and cache files ---
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# --- Virtual environment ---
+.venv/
+
+# --- Secrets: never commit ---
+.env
+config.toml
+
+# --- Local user data: never commit ---
+data/
+*.db
+*.sqlite3
+*.log
