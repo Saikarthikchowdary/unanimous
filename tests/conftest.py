@@ -25,6 +25,16 @@ def isolated_run(tmp_path):
     settings._store = None
 
 
+@pytest.fixture
+def store(tmp_path):
+    """A fresh, fully migrated database in a temp folder. Never the real data/assistant.db."""
+    from assistant.storage import open_store
+
+    data_store = open_store(tmp_path / "data" / "assistant.db", tmp_path / "data" / "backups")
+    yield data_store
+    data_store.close()
+
+
 @pytest.fixture(autouse=True)
 def close_log_handlers():
     """Release log files after each test (Windows cannot delete open files)."""
