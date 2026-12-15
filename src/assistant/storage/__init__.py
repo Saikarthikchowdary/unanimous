@@ -5,6 +5,8 @@ from pathlib import Path
 from assistant.storage import migrate, retention, search
 from assistant.storage.db import Database
 from assistant.storage.errors import ConflictError, DataValidationError, NotFoundError, StorageError
+from assistant.storage.hooklog import HookLog
+from assistant.storage.idempotency import IdempotencyStore
 from assistant.storage.repository import (
     ConversationRepository, EventRepository, MemoryRepository, NoteRepository, ProjectRepository,
     TaskRepository, WorkflowRepository,
@@ -28,6 +30,8 @@ class DataStore:
         self.repositories = {r.kind: r for r in (
             self.projects, self.tasks, self.events, self.notes,
             self.conversations, self.workflows, self.memories)}
+        self.idempotency = IdempotencyStore(db)       # M3: safe retries of writes
+        self.hook_log = HookLog(db)                   # M3: what local scripts were told
 
     def search(self, text: str, kinds=None, limit: int = 20) -> list[dict]:
         with self.db.session() as session:

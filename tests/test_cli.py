@@ -85,3 +85,35 @@ def test_search_text_is_not_written_to_run_records(tmp_path, isolated_run):
     from assistant import observability
     run_dir = observability.get_recorder().run_dir
     assert "private" not in (run_dir / "events.jsonl").read_text(encoding="utf-8")
+
+
+def test_token_prints_a_long_random_value(capsys):
+    assert main(["token"]) == 0
+    first = capsys.readouterr().out.strip()
+    main(["token"])
+    assert len(first) >= 40 and first != capsys.readouterr().out.strip()
+
+
+def test_serve_refuses_to_listen_beyond_this_computer(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("ASSISTANT_API_TOKEN", "a-long-enough-token-123456")
+    assert run_cli(tmp_path, "--set", "host=0.0.0.0", "serve") == 1
+    assert "Only 127.0.0.1" in capsys.readouterr().err
+
+
+def test_serve_refuses_to_run_without_a_token(tmp_path, capsys):
+    assert run_cli(tmp_path, "serve") == 1
+    assert "assistant token" in capsys.readouterr().err
+
+
+def test_workspaces_and_hooks_come_from_config_toml(tmp_path, capsys):
+    config = ("[workspaces]\nwork = 'C:\\\\files\\\\workspace'\n\n[[hooks]]\nname = \"done\"\n"
+              "events = [\"task.completed\"]\ncommand = [\"python\", \"x.py\"]\n")
+    assert run_cli(tmp_path, "check", config_text=config) == 0
+    out = capsys.readouterr().out
+    assert "workspaces" in out and "hooks" in out and "rate_limit_per_minute" in out
+
+
+def test_unknown_hook_event_is_a_clear_settings_error(tmp_path, capsys):
+    config = '[[hooks]]\nname = "x"\nevents = ["task.finished"]\ncommand = ["python"]\n'
+    assert run_cli(tmp_path, "check", config_text=config) == 1
+    assert "unknown hook event 'task.finished'" in capsys.readouterr().err

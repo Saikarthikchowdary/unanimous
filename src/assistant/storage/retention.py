@@ -7,6 +7,8 @@
 5. The change history of a record keeps the last <retention_days> days, but always at least
    its newest entry. History is deleted together with its record.
 6. Run records (data/runs) older than <retention_days> days are removed.
+7. Retry keys (Idempotency-Key) are forgotten after 24 hours; the record of what local scripts
+   (hooks) were told is kept for <retention_days> days.
 
 Nothing goes straight from "in use" to "gone": rule 1 and 2 only move things to the trash,
 so there is always a trash period in which they can be brought back.
@@ -112,7 +114,10 @@ def apply(store, now: datetime, retention_days: int, trash_days: int, runs_dir: 
         with store.db.session() as session:
             history_removed = _prune_history(session, now - timedelta(days=retention_days))
         folders_removed = _prune_run_folders(runs_dir, now - timedelta(days=retention_days)) if runs_dir else 0
+        keys_removed = store.idempotency.prune(now)
+        deliveries_removed = store.hook_log.prune(now - timedelta(days=retention_days))
         counts = {"moved_to_trash": len(plan["to_trash"]), "purged": len(plan["to_purge"]),
-                  "history_entries_removed": history_removed, "run_day_folders_removed": folders_removed}
+                  "history_entries_removed": history_removed, "run_day_folders_removed": folders_removed,
+                  "retry_keys_removed": keys_removed, "hook_deliveries_removed": deliveries_removed}
         extra.update(counts)
     return counts

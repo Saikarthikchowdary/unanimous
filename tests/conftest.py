@@ -76,6 +76,47 @@ def store(tmp_path):
     data_store.close()
 
 
+API_TOKEN = "test-token-0123456789abcdef"
+
+
+@pytest.fixture
+def make_api(tmp_path, store):
+    """Build the local API in memory (no network, no real data). make_api(**settings) -> api with
+    .client (token already set), .services, .holder["settings"] (swap it to change live settings),
+    .workspace (an empty folder named as the 'work' workspace)."""
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from assistant.api import create_app
+    from assistant.services.container import build_services
+    from assistant.settings import Settings
+
+    made = []
+
+    def make(**overrides):
+        workspace = tmp_path / "files" / "workspace"
+        workspace.mkdir(parents=True, exist_ok=True)
+        values = {"data_dir": tmp_path / "data", "workspaces": {"work": workspace}, **overrides}
+        holder = {"settings": Settings(**values)}
+        services = build_services(holder["settings"], store, background_hooks=False)
+        app = create_app(services, lambda: holder["settings"], API_TOKEN)
+        client = TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {API_TOKEN}"})
+        api = SimpleNamespace(client=client, services=services, holder=holder, workspace=workspace,
+                              root=tmp_path, app=app)
+        made.append(api)
+        return api
+
+    yield make
+    for api in made:
+        api.services.close()
+
+
+@pytest.fixture
+def api(make_api):
+    return make_api()
+
+
 @pytest.fixture(autouse=True)
 def close_log_handlers():
     """Release log files after each test (Windows cannot delete open files)."""

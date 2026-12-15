@@ -8,10 +8,13 @@
     assistant search TEXT                full-text search over notes, tasks and messages
     assistant seed check                 is seed_dir pointing at a complete seed folder?
     assistant seed import [--old-todo]   load seed notes, tasks, events, conversations (safe to repeat)
+    assistant token                      print a new random API token to put in .env
+    assistant serve                      start the local API on 127.0.0.1 (docs at /docs)
     assistant --set log_level=DEBUG ...  override any non-secret setting for this run only
 """
 
 import argparse
+import secrets
 import sys
 
 from assistant import observability
@@ -59,6 +62,9 @@ def build_parser() -> argparse.ArgumentParser:
     seed = commands.add_parser("seed", help="seed (sample) data")
     seed.add_argument("action", choices=["check", "import"])
     seed.add_argument("--old-todo", action="store_true", help="also import tasks/old-todo-export.csv")
+
+    commands.add_parser("token", help="print a new random API token for .env")
+    commands.add_parser("serve", help="start the local API (127.0.0.1 only)")
     return parser
 
 
@@ -180,8 +186,52 @@ def cmd_seed(settings, action: str = "check", old_todo: bool = False) -> int:
     return 0 if not report["missing"] else 1
 
 
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def cmd_token() -> int:
+    print(secrets.token_urlsafe(32))
+    print("Put it in your .env file as:  ASSISTANT_API_TOKEN=<the line above>", file=sys.stderr)
+    return 0
+
+
+def cmd_serve(settings) -> int:
+    """Start the API. Refuses to listen beyond this computer, and refuses to run without a token."""
+    if settings.host not in LOOPBACK_HOSTS:
+        print(f"host = {settings.host!r} would let other computers reach the assistant. "
+              "Only 127.0.0.1 / localhost is allowed.", file=sys.stderr)
+        return 1
+    if settings.api_token is None or len(settings.api_token.get_secret_value()) < 16:
+        print("ASSISTANT_API_TOKEN is missing or shorter than 16 characters.\n"
+              "Run `assistant token` and put the result in .env as ASSISTANT_API_TOKEN=...", file=sys.stderr)
+        return 1
+    import uvicorn
+
+    from assistant.api import create_app
+    from assistant.services.container import build_services
+    from assistant.settings import get_settings
+
+    store = open_data(settings)
+    services = build_services(settings, store)
+    app = create_app(services, get_settings, settings.api_token.get_secret_value())
+    missing = [w["name"] for w in services.boundary.describe() if not w["available"]]
+    if missing:
+        print(f"warning: workspace folder(s) not found: {missing}", file=sys.stderr)
+    print(f"Local API on http://{settings.host}:{settings.port}  (docs: http://{settings.host}:{settings.port}/docs)")
+    print(f"Run id {observability.current_run_id()} - requests are recorded in {settings.runs_dir.resolve()}")
+    try:
+        uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False,
+                    server_header=False)
+    finally:
+        services.close()
+        store.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "token":
+        return cmd_token()
     try:
         overrides = parse_overrides(args.set)
         settings = start(f"cli.{args.command}", args.config, args.env_file, overrides)
@@ -200,4 +250,6 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_retention(settings, args.action)
         if args.command == "seed":
             return cmd_seed(settings, args.action, args.old_todo)
+        if args.command == "serve":
+            return cmd_serve(settings)
         return cmd_search(settings, args.text)

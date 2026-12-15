@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-assistant"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local-first desktop assistant backend and agent layer"
 requires-python = ">=3.12"
 
@@ -19,6 +19,10 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # Starlette suggests a successor of httpx for its test client; httpx still works fully.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
 markers = [
     "seed: uses the real seed data from seed_dir; skipped when the seed folder is not on this machine",
 ]
