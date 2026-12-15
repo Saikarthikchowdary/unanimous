@@ -1,0 +1,437 @@
+"""The data-access layer: create, read, update, delete, history, restore, trash.
+
+Callers pass and receive plain dictionaries. They never see SQLAlchemy sessions or rows,
+so storage can change without the rest of the system noticing.
+"""
+
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import delete as sql_delete
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
+
+from assistant import observability
+from assistant.domain import Priority, TaskStatus, clean_text, utc_now
+from assistant.storage import search
+from assistant.storage.db import Database
+from assistant.storage.errors import ConflictError, DataValidationError, NotFoundError
+from assistant.storage.models import (
+    Conversation, Event, Memory, Message, Note, Project, RecordHistory, Task, UTCDateTime, Workflow,
+)
+
+SYSTEM_FIELDS = {"id", "version", "created_at", "updated_at", "deleted_at"}
+
+
+def _json_value(value):
+    """History snapshots are stored as JSON, so datetimes become ISO strings (always in UTC,
+    so the same moment written in two time zones compares as equal)."""
+    return value.astimezone(UTC).isoformat() if isinstance(value, datetime) else value
+
+
+class Repository:
+    """Generic repository for one kind of versioned record. Subclasses add the kind's rules."""
+
+    kind = ""
+    model = None
+    editable: set[str] = set()
+    required: set[str] = set()
+    text_fields: set[str] = set()      # cleaned with clean_text()
+    title_field: str | None = None     # must not be empty
+    search_fields: tuple[str, str] | None = None   # (title, body) to put in the search index
+
+    def __init__(self, db: Database):
+        self.db = db
+        columns = self.model.__table__.columns
+        self.datetime_fields = {c.key for c in columns if isinstance(c.type, UTCDateTime)}
+
+    # ---------- turning rows into dictionaries ----------
+
+    def _to_dict(self, row) -> dict:
+        return {c.key: getattr(row, c.key) for c in self.model.__table__.columns}
+
+    def _snapshot(self, row) -> dict:
+        return {k: _json_value(v) for k, v in self._to_dict(row).items()}
+
+    # ---------- validation ----------
+
+    def _clean(self, values: dict, creating: bool) -> dict:
+        unknown = set(values) - self.editable
+        if unknown:
+            raise DataValidationError(f"{self.kind}: unknown or read-only field(s): {sorted(unknown)}")
+        if creating:
+            missing = self.required - set(values)
+            if missing:
+                raise DataValidationError(f"{self.kind}: missing required field(s): {sorted(missing)}")
+
+        cleaned = {}
+        for name, value in values.items():
+            if name in self.text_fields and value is not None:
+                if not isinstance(value, str):
+                    raise DataValidationError(f"{self.kind}.{name} must be text")
+                value = clean_text(value)
+                if name == self.title_field:
+                    value = value.strip()
+                    if not value:
+                        raise DataValidationError(f"{self.kind}.{name} must not be empty")
+            if name in self.datetime_fields and value is not None:
+                if isinstance(value, str):
+                    try:
+                        value = datetime.fromisoformat(value)
+                    except ValueError:
+                        raise DataValidationError(f"{self.kind}.{name}: not a date/time: {value!r}") from None
+                if value.tzinfo is None:
+                    raise DataValidationError(f"{self.kind}.{name} must include a time zone")
+            cleaned[name] = value
+        return cleaned
+
+    def _check(self, row, changed: set[str]) -> None:
+        """Rules about the whole record (e.g. an event ends after it starts). Override per kind."""
+
+    # ---------- the pieces every write shares ----------
+
+    def _get_row(self, session: Session, record_id: str, include_deleted: bool = False):
+        row = session.get(self.model, record_id)
+        if row is None or (row.deleted_at is not None and not include_deleted):
+            raise NotFoundError(self.kind, record_id)
+        return row
+
+    def _write_history(self, session: Session, row, action: str, changed: set[str], actor: str) -> None:
+        session.add(RecordHistory(
+            entity_type=self.kind, entity_id=row.id, version=row.version, action=action,
+            changed_fields=sorted(changed), snapshot=self._snapshot(row), actor=actor,
+        ))
+
+    def _reindex(self, session: Session, row) -> None:
+        if self.search_fields:
+            title_field, body_field = self.search_fields
+            search.index_record(session, self.kind, row.id, getattr(row, title_field), getattr(row, body_field))
+
+    def _unindex(self, session: Session, row) -> None:
+        if self.search_fields:
+            search.remove_record(session, self.kind, row.id)
+
+    def _apply(self, session: Session, row, changes: dict, action: str, actor: str) -> dict:
+        changed = {name for name, value in changes.items() if getattr(row, name) != value}
+        if not changed:
+            return self._to_dict(row)
+        for name in changed:
+            setattr(row, name, changes[name])
+        self._check(row, changed)
+        row.updated_at = utc_now()
+        session.flush()                          # UPDATE ... WHERE version = <old>; bumps version
+        self._write_history(session, row, action, changed, actor)
+        self._reindex(session, row)
+        return self._to_dict(row)
+
+    # ---------- public operations ----------
+
+    def create(self, values: dict, actor: str = "user", record_id: str | None = None) -> dict:
+        """record_id: only for imports that need a stable id (e.g. seed data), so that
+        importing the same file twice finds the existing record instead of duplicating it."""
+        values = self._clean(values, creating=True)
+        # Fill in simple column defaults now (e.g. status="todo") so _check sees real values.
+        for column in self.model.__table__.columns:
+            if column.key not in values and column.default is not None and column.default.is_scalar:
+                values[column.key] = column.default.arg
+        with observability.track("store.create", kind=self.kind, actor=actor) as extra:
+            with self.db.session() as session:
+                row = self.model(**values)
+                if record_id is not None:
+                    row.id = record_id
+                self._check(row, set(values))
+                session.add(row)
+                session.flush()                  # assigns id and version 1
+                self._write_history(session, row, "create", set(values), actor)
+                self._reindex(session, row)
+                result = self._to_dict(row)
+            extra["record_id"] = result["id"]
+        return result
+
+    def get(self, record_id: str, include_deleted: bool = False) -> dict:
+        with self.db.session() as session:
+            return self._to_dict(self._get_row(session, record_id, include_deleted))
+
+    def list_items(self, *, deleted: bool = False, limit: int = 100, offset: int = 0, **filters) -> list[dict]:
+        """deleted=False: normal items. deleted=True: only the trash. filters: e.g. project_id="..."."""
+        unknown = set(filters) - {c.key for c in self.model.__table__.columns}
+        if unknown:
+            raise DataValidationError(f"{self.kind}: cannot filter on {sorted(unknown)}")
+        query = select(self.model)
+        query = query.where(self.model.deleted_at.is_not(None) if deleted else self.model.deleted_at.is_(None))
+        for name, value in filters.items():
+            query = query.where(getattr(self.model, name) == value)
+        query = query.order_by(self.model.updated_at.desc()).limit(limit).offset(offset)
+        with self.db.session() as session:
+            return [self._to_dict(row) for row in session.scalars(query)]
+
+    def update(self, record_id: str, changes: dict, expected_version: int | None = None,
+               actor: str = "user") -> dict:
+        """Change some fields.
+
+        expected_version = the version the caller last saw. If the record has moved on since then:
+        * other people changed *different* fields  -> both sets of changes are kept (merged);
+        * someone changed one of *the same* fields -> ConflictError listing those fields.
+        """
+        changes = self._clean(changes, creating=False)
+        try:
+            with observability.track("store.update", kind=self.kind, record_id=record_id, actor=actor):
+                with self.db.session() as session:
+                    row = self._get_row(session, record_id)
+                    if expected_version is not None and expected_version != row.version:
+                        self._check_merge(session, row, changes, expected_version)
+                    return self._apply(session, row, changes, "update", actor)
+        except StaleDataError:
+            # Another writer saved between our read and our write. Nothing was changed.
+            raise ConflictError(f"{self.kind} '{record_id}' changed while saving; read it again and retry") from None
+
+    def _check_merge(self, session: Session, row, changes: dict, expected_version: int) -> None:
+        base = session.scalar(select(RecordHistory).where(
+            RecordHistory.entity_type == self.kind, RecordHistory.entity_id == row.id,
+            RecordHistory.version == expected_version,
+        ))
+        if base is None:
+            raise ConflictError(f"version {expected_version} of this {self.kind} is unknown; read it again",
+                                current_version=row.version)
+        current = self._snapshot(row)
+        changed_by_others = {f for f in self.editable if base.snapshot.get(f) != current.get(f)}
+        clashes = sorted(
+            f for f in changes
+            if f in changed_by_others and _json_value(changes[f]) != current.get(f)
+        )
+        if clashes:
+            raise ConflictError(
+                f"{self.kind} '{row.id}' was changed by someone else (now version {row.version}); "
+                f"conflicting field(s): {', '.join(clashes)}",
+                fields=clashes, current_version=row.version,
+            )
+
+    def delete(self, record_id: str, actor: str = "user") -> dict:
+        """Move to the trash. Nothing is lost until the trash is emptied (see retention)."""
+        with observability.track("store.delete", kind=self.kind, record_id=record_id, actor=actor):
+            with self.db.session() as session:
+                row = self._get_row(session, record_id)
+                row.deleted_at = utc_now()
+                session.flush()
+                self._write_history(session, row, "delete", {"deleted_at"}, actor)
+                self._unindex(session, row)
+                self._after_delete(session, row, actor)
+                return self._to_dict(row)
+
+    def undelete(self, record_id: str, actor: str = "user") -> dict:
+        """Bring a record back from the trash."""
+        with observability.track("store.undelete", kind=self.kind, record_id=record_id, actor=actor):
+            with self.db.session() as session:
+                row = self._get_row(session, record_id, include_deleted=True)
+                if row.deleted_at is None:
+                    return self._to_dict(row)
+                deleted_at = row.deleted_at
+                row.deleted_at = None
+                session.flush()
+                self._write_history(session, row, "undelete", {"deleted_at"}, actor)
+                self._reindex(session, row)
+                self._after_undelete(session, row, deleted_at, actor)
+                return self._to_dict(row)
+
+    def purge(self, record_id: str, actor: str = "retention") -> None:
+        """Delete for good. Only allowed for records already in the trash. History goes too."""
+        with observability.track("store.purge", kind=self.kind, record_id=record_id, actor=actor):
+            with self.db.session() as session:
+                row = self._get_row(session, record_id, include_deleted=True)
+                if row.deleted_at is None:
+                    raise DataValidationError(f"{self.kind} '{record_id}' is not in the trash; delete it first")
+                self._before_purge(session, row)
+                self._unindex(session, row)
+                session.execute(sql_delete(RecordHistory).where(
+                    RecordHistory.entity_type == self.kind, RecordHistory.entity_id == row.id))
+                session.delete(row)
+
+    def history(self, record_id: str) -> list[dict]:
+        with self.db.session() as session:
+            rows = session.scalars(
+                select(RecordHistory)
+                .where(RecordHistory.entity_type == self.kind, RecordHistory.entity_id == record_id)
+                .order_by(RecordHistory.version)
+            )
+            return [
+                {"version": h.version, "action": h.action, "changed_fields": h.changed_fields,
+                 "actor": h.actor, "changed_at": h.changed_at, "snapshot": h.snapshot}
+                for h in rows
+            ]
+
+    def restore_version(self, record_id: str, version: int, actor: str = "user") -> dict:
+        """Make the record look like it did at an earlier version. This is saved as a NEW version,
+        so the restore itself shows in the history and can be undone."""
+        with observability.track("store.restore_version", kind=self.kind, record_id=record_id, version=version):
+            with self.db.session() as session:
+                row = self._get_row(session, record_id)
+                old = session.scalar(select(RecordHistory).where(
+                    RecordHistory.entity_type == self.kind, RecordHistory.entity_id == record_id,
+                    RecordHistory.version == version,
+                ))
+                if old is None:
+                    raise NotFoundError(f"{self.kind} version", f"{record_id}@{version}")
+                values = {f: old.snapshot[f] for f in self.editable if f in old.snapshot}
+                return self._apply(session, row, self._clean(values, creating=False), "restore", actor)
+
+    # ---------- hooks for linked records (overridden where needed) ----------
+
+    def _after_delete(self, session, row, actor):
+        pass
+
+    def _after_undelete(self, session, row, deleted_at, actor):
+        pass
+
+    def _before_purge(self, session, row):
+        pass
+
+
+# ======================= one repository per kind =======================
+
+class ProjectRepository(Repository):
+    kind, model = "project", Project
+    editable = {"name", "description"}
+    required = {"name"}
+    text_fields = {"name", "description"}
+    title_field = "name"
+
+    def _after_delete(self, session, row, actor):
+        # Rule: a project's tasks go to the trash with it (same timestamp, so they come back together).
+        for task in session.scalars(select(Task).where(Task.project_id == row.id, Task.deleted_at.is_(None))):
+            task.deleted_at = row.deleted_at
+            session.flush()
+            TaskRepository(self.db)._write_history(session, task, "delete", {"deleted_at"}, f"{actor}:project")
+            search.remove_record(session, "task", task.id)
+
+    def _after_undelete(self, session, row, deleted_at, actor):
+        tasks = TaskRepository(self.db)
+        for task in session.scalars(select(Task).where(Task.project_id == row.id, Task.deleted_at == deleted_at)):
+            task.deleted_at = None
+            session.flush()
+            tasks._write_history(session, task, "undelete", {"deleted_at"}, f"{actor}:project")
+            tasks._reindex(session, task)
+
+    def _before_purge(self, session, row):
+        # The database deletes the tasks (ON DELETE CASCADE); we remove their history and index entries.
+        task_ids = list(session.scalars(select(Task.id).where(Task.project_id == row.id)))
+        for task_id in task_ids:
+            search.remove_record(session, "task", task_id)
+        if task_ids:
+            session.execute(sql_delete(RecordHistory).where(
+                RecordHistory.entity_type == "task", RecordHistory.entity_id.in_(task_ids)))
+
+
+class TaskRepository(Repository):
+    kind, model = "task", Task
+    editable = {"project_id", "title", "notes", "status", "priority", "due_at"}
+    required = {"title"}
+    text_fields = {"title", "notes"}
+    title_field = "title"
+    search_fields = ("title", "notes")
+
+    def _check(self, row, changed):
+        try:
+            TaskStatus(row.status)
+            Priority(row.priority)
+        except ValueError as exc:
+            raise DataValidationError(f"task: {exc}") from None
+        # Rule: completed_at records when a task was finished; reopening clears it.
+        if "status" in changed:
+            row.completed_at = utc_now() if row.status == TaskStatus.DONE else None
+
+
+class EventRepository(Repository):
+    kind, model = "event", Event
+    editable = {"project_id", "title", "start_at", "end_at", "timezone", "location", "recurrence"}
+    required = {"title", "start_at", "end_at"}
+    text_fields = {"title", "location"}
+    title_field = "title"
+
+    def _check(self, row, changed):
+        if row.end_at <= row.start_at:
+            raise DataValidationError("event: must end after it starts")
+        try:
+            ZoneInfo(row.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise DataValidationError(f"event: unknown time zone {row.timezone!r}") from None
+
+
+class NoteRepository(Repository):
+    kind, model = "note", Note
+    editable = {"project_id", "title", "body", "tags", "pinned"}
+    required = {"title"}
+    text_fields = {"title", "body"}
+    title_field = "title"
+    search_fields = ("title", "body")
+
+
+class WorkflowRepository(Repository):
+    kind, model = "workflow", Workflow
+    editable = {"name", "description", "definition", "enabled"}
+    required = {"name"}
+    text_fields = {"name", "description"}
+    title_field = "name"
+
+
+class MemoryRepository(Repository):
+    kind, model = "memory", Memory
+    editable = {"content", "category", "confidence", "source", "conversation_id", "pinned"}
+    required = {"content"}
+    text_fields = {"content"}
+    title_field = "content"
+
+    def _check(self, row, changed):
+        if not 0.0 <= row.confidence <= 1.0:
+            raise DataValidationError("memory: confidence must be between 0 and 1")
+
+
+class ConversationRepository(Repository):
+    kind, model = "conversation", Conversation
+    editable = {"title", "pinned"}
+    required: set[str] = set()
+    text_fields = {"title"}
+    title_field = "title"
+
+    def add_message(self, conversation_id: str, role: str, content: str) -> dict:
+        if role not in {"user", "assistant", "system", "tool"}:
+            raise DataValidationError(f"message: unknown role {role!r}")
+        if not isinstance(content, str) or not content.strip():
+            raise DataValidationError("message: content must not be empty")
+        with observability.track("store.add_message", conversation_id=conversation_id, role=role):
+            with self.db.session() as session:
+                self._get_row(session, conversation_id)          # must exist and not be in the trash
+                message = Message(conversation_id=conversation_id, role=role, content=clean_text(content))
+                session.add(message)
+                session.flush()
+                search.index_record(session, "message", message.id, "", message.content)
+                # Plain table UPDATE: marks activity without creating a new conversation version.
+                session.execute(
+                    Conversation.__table__.update()
+                    .where(Conversation.__table__.c.id == conversation_id)
+                    .values(last_activity_at=utc_now())
+                )
+                return {c.key: getattr(message, c.key) for c in Message.__table__.columns}
+
+    def messages(self, conversation_id: str) -> list[dict]:
+        with self.db.session() as session:
+            self._get_row(session, conversation_id)
+            rows = session.scalars(
+                select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at)
+            )
+            return [{c.key: getattr(m, c.key) for c in Message.__table__.columns} for m in rows]
+
+    def _message_ids(self, session, conversation_id):
+        return list(session.scalars(select(Message.id).where(Message.conversation_id == conversation_id)))
+
+    def _after_delete(self, session, row, actor):
+        for message_id in self._message_ids(session, row.id):     # hide messages from search
+            search.remove_record(session, "message", message_id)
+
+    def _after_undelete(self, session, row, deleted_at, actor):
+        for message in session.scalars(select(Message).where(Message.conversation_id == row.id)):
+            search.index_record(session, "message", message.id, "", message.content)
+
+    def _before_purge(self, session, row):
+        for message_id in self._message_ids(session, row.id):     # the DB deletes the messages (CASCADE)
+            search.remove_record(session, "message", message_id)

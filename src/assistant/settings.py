@@ -26,6 +26,7 @@ class Settings(BaseModel):
     timezone: str = "Asia/Kolkata"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     retention_days: int = Field(default=365, ge=1, le=3650)
+    trash_days: int = Field(default=30, ge=1, le=365)
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1024, le=65535)
     api_token: SecretStr | None = None
@@ -57,8 +58,12 @@ class Settings(BaseModel):
     def logs_dir(self) -> Path:
         return self.data_dir / "logs"
 
+    @property
+    def backups_dir(self) -> Path:
+        return self.data_dir / "backups"
 
-LIVE_SETTINGS = {"log_level", "timezone", "retention_days"}
+
+LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days"}
 SECRET_SETTINGS = {"api_token", "anthropic_api_key"}
 
 ENV_NAMES = {name: f"ASSISTANT_{name.upper()}" for name in Settings.model_fields}

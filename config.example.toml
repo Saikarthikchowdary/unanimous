@@ -15,8 +15,11 @@ timezone = "Asia/Kolkata"
 # DEBUG, INFO, WARNING or ERROR. Changes apply LIVE.
 log_level = "INFO"
 
-# How many days old data is kept (used from M2). Changes apply LIVE.
+# How many days finished tasks / idle conversations are kept before going to the trash. LIVE.
 retention_days = 365
+
+# Days a deleted item stays in the trash before it is gone for good. Changes apply LIVE.
+trash_days = 30
 
 # Local API address (used from M3). 127.0.0.1 = only this computer. RESTART needed.
 host = "127.0.0.1"

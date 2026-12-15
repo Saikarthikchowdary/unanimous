@@ -1,8 +1,7 @@
-# Seed tests: plan for every milestone
+# Seed tests — plan for every milestone
 
 The seed data (Meera Iyer's world) is **not in the repository**. Each machine points `seed_dir`
-in its own `config.toml` at its copy, e.g. `seed_dir = 'C:\Users\you\Downloads\seed-data'`
-(single quotes keep the backslashes). Seed tests live in `tests/seed/`, are marked `seed`, and are
+in its own `config.toml` at its copy. Seed tests live in `tests/seed/`, are marked `seed`, and are
 **skipped automatically** where the folder is missing, so a clean checkout still passes.
 
 ```powershell
@@ -10,26 +9,36 @@ python -m pytest                 # everything; seed tests run only if the seed f
 python -m pytest -m seed -v      # only the seed tests
 python -m pytest -m "not seed"   # everything except the seed tests
 ```
+The first line of pytest's output says where it looked: `seed data: <path> (found / NOT found)`.
 
-## Per milestone (situations taken from the Seed Data Guide)
+The seed files' field names are not documented, so the importer (`assistant/seed.py`) accepts the
+common spellings. When it meets a shape it does not understand, `test_import_has_no_problems`
+fails and lists **file, record and the keys it saw**: that output is all that is needed to fix it.
 
-| Milestone | Seed items | Situation | Seed tests | Status |
+## Status per milestone (situations taken from the Seed Data Guide)
+
+| Milestone | Seed items | Situation it puts under pressure | Seed tests | Status |
 |---|---|---|---|---|
-| **M1** Foundation | whole folder | is the layout the guide describes? | every expected file/folder present | done |
-| | `samples/text-snippets-mixed.txt` | odd characters, long pasted text | round trip through a saved note and the log file; 20x paste kept whole; run records stay small | done |
-| | secret-looking values in any seed file | Tomas must not find Meera's keys | none reach logs or run records | done |
-| | `profile/settings-profiles.json`, `profile/profile.json` | Priya's typo; what "normal" is | each profile loads or fails naming the setting; profile time zone accepted | done |
-| | `notes/notes.json` | a day-one note still opens | release-1 shaped notes upgrade and open | done |
-| | `profile/settings-utterances.txt` | how people ask to change settings | needs language understanding: tested in **M5** | planned |
-| **M2** Data layer | notes, tasks, calendar, conversations, `old-todo-export.csv` | a year of records; search; edits and restore; two writers; old tool export | import, search, restore, merge/conflict, no duplicates | with M2 |
-| **M3** Service + API | `calendar/`, `phrases/time-phrases.json`, `files/` | recurrence + DST, time-zone "clashes", date phrases, folder boundary, awkward file names | with M3 | planned |
-| **M4** Jobs + streaming | `documents/misc/`, `inbox/` | broken/empty/unsupported files, arriving items, missed reminders | with M4 | planned |
-| **M5** Gateway + agents | `conversations/`, `profile/personas.json`, `vocabulary.json`, `feedback-samples.json`, settings utterances | preferences survive shortening, ambiguity, rated replies | with M5 (no live LLM in tests) | planned |
-| **M6** RAG | `documents/`, `documents-catalog.json`, `files/` | versions, duplicates, contradictions, unanswerable questions, folders that must stay out | with M6 | planned |
-| **M7** LangGraph + memory | `meeting-transcripts/`, `mail/threads/`, `brand/` | commitments without dates, changing owners, trends, house style | with M7 | planned |
-| **M8** Safety | catalog sensitivity, `mail/`, `files/`, web clips | PII masking, folder boundaries, text that tries to give orders | with M8 | planned |
-| **M9** Multi-agent | `inbox/`, `documents/incoming/`, conversations, feedback | triggers, routines that change, wrong-assistant corrections | with M9 | planned |
+| **M1** Foundation | `samples/text-snippets-mixed.txt` | odd characters, long pasted text | round trip through a note, the log file, the database + search; long paste kept whole; run records stay small | done (`test_m1_seed.py`) |
+| | anything secret-looking (`files/…/.hidden-settings`, `profile/`, `mail/`…) | Tomas must not find Meera's keys | every key-like value found in the seed is absent from logs and run records | done |
+| | `profile/settings-profiles.json`, `profile/profile.json` | Priya's typo; "normal" for this user | each profile loads or fails naming the setting; profile time zone accepted | done |
+| | `notes/notes.json` | a day-one note still opens later | every seed note in the release-1 shape upgrades and opens | done |
+| | `profile/settings-utterances.txt` | how people ask to change settings | needs language understanding → **M5** (assistant changes settings) | planned |
+| **M2** Data layer | `notes/`, `tasks/`, `calendar/`, `conversations/` | a year of records to store and search | import without problems, every record imported, re-import adds nothing | done (`test_m2_seed.py`) |
+| | notes, conversations | "I wrote something months ago" | every note found by a title word, every conversation by its messages; rewrite + restore original | done |
+| | tasks + `tasks/old-todo-export.csv` | created, finished, reopened; old tool export | the CSV adds no duplicates of existing tasks | done |
+| | a seed task | two writers on one record | merge different fields, conflict on the same field | done |
+| | calendar | times stored safely | every event ends after it starts, stored in UTC | done |
+| **M3** Service + API | `calendar/events.json`, `partner-calendar-export.ics`, `phrases/time-phrases.json`, `files/workspace` vs `workspace-old/ accountant/ journal/` | recurrence + DST, clashes that are only time-zone illusions, date phrases, folder boundary, awkward names (accents, Hindi, long chains, hidden files) | planned with M3 | planned |
+| **M4** Jobs + streaming | `documents/misc/` (broken PDF, empty file, unsupported type, scanned image), `inbox/`, date phrases | files that are not what they claim, items arriving, missed reminders | planned with M4 | planned |
+| **M5** Gateway + agents | `conversations/` (short + long), `profile/personas.json`, `vocabulary.json`, `feedback-samples.json` | preferences stated early survive shortening; "the report" ambiguity; rated replies | planned with M5 (no live LLM in tests) | planned |
+| **M6** RAG | `documents/`, `documents-catalog.json`, `files/` | versions (charter v1/v2, leave policy 2025/2026), `-copy` duplicates, contradictions, unanswerable questions, folders that must stay out | own question set built from seed facts | planned |
+| **M7** LangGraph + memory | `meeting-transcripts/` (7), `mail/threads/`, `brand/` | commitments without dates, owners who change, trends across weekly syncs, house style | planned with M7 | planned |
+| **M8** Safety | `documents-catalog.json` sensitivity, `mail/`, `files/`, web clips, vendor notes | PII masking, accountant vs journal boundary, text that tries to give orders | planned with M8 | planned |
+| **M9** Multi-agent | `inbox/`, `documents/incoming/`, conversations c01/c02, `feedback-samples.json` | triggers, routines described then changed, wrong-assistant corrections | planned with M9 | planned |
 
 ## Known limits
-* The seed readers accept common field spellings; if a seed test cannot read a file, its failure
-  message names the file and the keys it found, which is what is needed to fix the reader.
+
+* Imported records get the import time as `created_at`; seed dates are not yet used for retention
+  scenarios (planned once the real field names are confirmed).
+* `assistant/seed.py` mappings are best-effort until checked against the real files on the seed machine.

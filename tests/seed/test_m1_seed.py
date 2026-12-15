@@ -47,10 +47,22 @@ def test_every_snippet_survives_the_log_file(tmp_path, snippets):
     assert log_messages(settings) == [redact_text(line) for line in snippets]
 
 
-def test_the_whole_snippet_file_pasted_as_one_long_note_is_kept_whole(seed_dir):
+def test_every_snippet_is_stored_and_found_by_search(store, snippets):
+    not_found = []
+    for number, line in enumerate(snippets, start=1):
+        note = store.notes.create({"title": f"snippet {number}", "body": line})
+        word = searchable_word(line)
+        if word and note["id"] not in {hit["id"] for hit in store.search(word)}:
+            not_found.append(f"line {number}: searched {word!r} in {line[:60]!r}")
+    assert not_found == [], "\n".join(not_found)
+
+
+def test_the_whole_snippet_file_pasted_as_one_long_message(store, seed_dir):
     pasted = (seed_dir / "samples" / "text-snippets-mixed.txt").read_text(encoding="utf-8-sig") * 20
-    saved = json.dumps(Note(title="Long paste", body=pasted).to_dict(), ensure_ascii=False)
-    assert Note.from_dict(json.loads(saved)).body == clean_text(pasted)
+    conversation = store.conversations.create({"title": "Long paste"})
+    store.conversations.add_message(conversation["id"], "user", pasted)
+    [message] = store.conversations.messages(conversation["id"])
+    assert message["content"] == clean_text(pasted)
 
 
 def test_run_records_stay_small_even_for_a_long_paste(seed_dir, isolated_run):

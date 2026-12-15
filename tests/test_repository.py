@@ -1,0 +1,142 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from assistant.observability import read_events
+from assistant.storage import DataValidationError, NotFoundError
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def test_create_and_get_returns_plain_dictionaries(store):
+    note = store.notes.create({"title": "  Alpha kickoff ", "body": "Connector plan", "tags": ["alpha"]})
+    again = store.notes.get(note["id"])
+    assert isinstance(again, dict)
+    assert again["title"] == "Alpha kickoff"
+    assert again["version"] == 1
+    assert again["tags"] == ["alpha"]
+
+
+def test_unknown_or_read_only_fields_are_refused(store):
+    with pytest.raises(DataValidationError, match="unknown or read-only"):
+        store.notes.create({"title": "x", "version": 7})
+
+
+def test_empty_title_is_refused(store):
+    with pytest.raises(DataValidationError, match="must not be empty"):
+        store.tasks.create({"title": "   "})
+
+
+def test_times_without_time_zone_are_refused(store):
+    with pytest.raises(DataValidationError, match="time zone"):
+        store.events.create({"title": "Sync", "start_at": "2026-03-06T10:00", "end_at": "2026-03-06T11:00"})
+
+
+def test_times_come_back_in_utc(store):
+    event = store.events.create({
+        "title": "Beacon weekly sync", "timezone": "Asia/Kolkata",
+        "start_at": datetime(2026, 3, 6, 15, 30, tzinfo=IST), "end_at": datetime(2026, 3, 6, 16, 0, tzinfo=IST),
+    })
+    stored = store.events.get(event["id"])
+    assert stored["start_at"].isoformat() == "2026-03-06T10:00:00+00:00"
+
+
+def test_event_must_end_after_it_starts(store):
+    with pytest.raises(DataValidationError, match="end after it starts"):
+        store.events.create({"title": "x", "start_at": datetime(2026, 3, 6, 11, tzinfo=IST),
+                             "end_at": datetime(2026, 3, 6, 10, tzinfo=IST)})
+
+
+def test_completing_and_reopening_a_task_sets_and_clears_completed_at(store):
+    task = store.tasks.create({"title": "Send Beacon status"})
+    done = store.tasks.update(task["id"], {"status": "done"})
+    assert done["completed_at"] is not None
+    reopened = store.tasks.update(task["id"], {"status": "todo"})
+    assert reopened["completed_at"] is None
+
+
+def test_bad_status_is_refused_and_nothing_changes(store):
+    task = store.tasks.create({"title": "x"})
+    with pytest.raises(DataValidationError):
+        store.tasks.update(task["id"], {"status": "finished"})
+    assert store.tasks.get(task["id"])["status"] == "todo"
+
+
+def test_every_change_is_in_the_history(store):
+    note = store.notes.create({"title": "Vendor notes", "body": "v1"})
+    store.notes.update(note["id"], {"body": "v2"})
+    store.notes.update(note["id"], {"title": "Vendor notes (Kestrel)"})
+
+    history = store.notes.history(note["id"])
+    assert [h["version"] for h in history] == [1, 2, 3]
+    assert [h["action"] for h in history] == ["create", "update", "update"]
+    assert history[1]["changed_fields"] == ["body"]
+    assert history[0]["snapshot"]["body"] == "v1"
+
+
+def test_restore_an_earlier_version_creates_a_new_version(store):
+    """Marcus wants his note back as it was before he rewrote it."""
+    note = store.notes.create({"title": "Useful idea", "body": "the original wording"})
+    store.notes.update(note["id"], {"body": "rewritten badly"})
+
+    restored = store.notes.restore_version(note["id"], 1)
+
+    assert restored["body"] == "the original wording"
+    assert restored["version"] == 3
+    assert store.notes.history(note["id"])[-1]["action"] == "restore"
+    store.notes.restore_version(note["id"], 2)                           # and the restore can be undone
+    assert store.notes.get(note["id"])["body"] == "rewritten badly"
+
+
+def test_saving_the_same_values_creates_no_new_version(store):
+    note = store.notes.create({"title": "Same"})
+    assert store.notes.update(note["id"], {"title": "Same"})["version"] == 1
+
+
+def test_delete_moves_to_trash_and_undelete_brings_it_back(store):
+    note = store.notes.create({"title": "Temporary"})
+    store.notes.delete(note["id"])
+
+    with pytest.raises(NotFoundError):
+        store.notes.get(note["id"])
+    assert [n["id"] for n in store.notes.list_items(deleted=True)] == [note["id"]]
+
+    store.notes.undelete(note["id"])
+    assert store.notes.get(note["id"])["deleted_at"] is None
+
+
+def test_purge_only_works_from_the_trash(store):
+    note = store.notes.create({"title": "Keep me"})
+    with pytest.raises(DataValidationError, match="not in the trash"):
+        store.notes.purge(note["id"])
+    store.notes.delete(note["id"])
+    store.notes.purge(note["id"])
+    with pytest.raises(NotFoundError):
+        store.notes.get(note["id"], include_deleted=True)
+    assert store.notes.history(note["id"]) == []
+
+
+def test_writes_are_recorded_in_observability_without_content(store, isolated_run):
+    store.notes.create({"title": "Private", "body": "bank ref 1234-5678"})
+    events = [e for e in read_events(isolated_run.run_dir) if e["event"] == "store.create"]
+    assert events and events[0]["details"]["kind"] == "note"
+    assert "1234-5678" not in isolated_run.events_file.read_text(encoding="utf-8")
+
+
+def test_a_failure_part_way_leaves_nothing_behind(store, monkeypatch):
+    """The battery dies mid-write: all of the write happens, or none of it."""
+    from assistant.storage import search
+
+    def broken_index(*args, **kwargs):
+        raise OSError("power lost")
+
+    monkeypatch.setattr(search, "index_record", broken_index)
+    with pytest.raises(OSError):
+        store.notes.create({"title": "Half written"})
+    monkeypatch.undo()
+
+    assert store.notes.list_items() == []
+    with store.db.session() as session:
+        from sqlalchemy import text
+        assert session.execute(text("SELECT count(*) FROM record_history")).scalar() == 0

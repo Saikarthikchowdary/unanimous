@@ -2,7 +2,12 @@
 
     assistant check                      validate settings, show each value and where it came from
     assistant runs [--last N]            list recent runs (newest first) with a short summary
+    assistant db status|upgrade|backup   database version, upgrade (with backup), manual backup
+    assistant db downgrade REVISION      go back to an earlier schema (backup first)
+    assistant retention rules|preview|apply
+    assistant search TEXT                full-text search over notes, tasks and messages
     assistant seed check                 is seed_dir pointing at a complete seed folder?
+    assistant seed import [--old-todo]   load seed notes, tasks, events, conversations (safe to repeat)
     assistant --set log_level=DEBUG ...  override any non-secret setting for this run only
 """
 
@@ -10,8 +15,9 @@ import argparse
 import sys
 
 from assistant import observability
-from assistant.bootstrap import start
-from assistant.seed import check_seed, seed_status_line
+from assistant.bootstrap import open_data, start
+from assistant.domain import utc_now
+from assistant.seed import check_seed, import_old_todo_csv, import_seed, seed_status_line
 from assistant.settings import LIVE_SETTINGS, SECRET_SETTINGS, Settings, SettingsError, setting_sources
 
 
@@ -35,11 +41,24 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                         help="override a setting for this run only (repeatable)")
     commands = parser.add_subparsers(dest="command", required=True)
+
     commands.add_parser("check", help="validate settings and show where each value came from")
     runs = commands.add_parser("runs", help="list recent runs, newest first")
     runs.add_argument("--last", type=int, default=10)
+
+    db = commands.add_parser("db", help="database version, upgrade, downgrade, backup")
+    db.add_argument("action", choices=["status", "upgrade", "downgrade", "backup"])
+    db.add_argument("revision", nargs="?", help="target revision for downgrade, e.g. 0001 or base")
+
+    keep = commands.add_parser("retention", help="how long data is kept")
+    keep.add_argument("action", choices=["rules", "preview", "apply"])
+
+    find = commands.add_parser("search", help="search notes, tasks and messages")
+    find.add_argument("text", nargs="+")
+
     seed = commands.add_parser("seed", help="seed (sample) data")
-    seed.add_argument("action", choices=["check"])
+    seed.add_argument("action", choices=["check", "import"])
+    seed.add_argument("--old-todo", action="store_true", help="also import tasks/old-todo-export.csv")
     return parser
 
 
@@ -65,7 +84,89 @@ def cmd_runs(settings, last: int) -> int:
     return 0
 
 
-def cmd_seed(settings) -> int:
+def cmd_db(settings, action: str, revision: str | None) -> int:
+    from assistant.storage import migrate
+
+    if action == "status":
+        print(f"database : {settings.db_path.resolve()}")
+        print(f"version  : {migrate.current_revision(settings.db_path) or 'not created yet'}")
+        print(f"latest   : {migrate.head_revision()}")
+        return 0
+    if action == "upgrade":
+        backup = migrate.upgrade(settings.db_path, settings.backups_dir)
+        print(f"up to date ({migrate.head_revision()})" + (f"; backup: {backup.name}" if backup else ""))
+        return 0
+    if action == "backup":
+        if not settings.db_path.exists():
+            print("no database yet", file=sys.stderr)
+            return 1
+        print(migrate.backup_database(settings.db_path, settings.backups_dir, "manual"))
+        return 0
+    if not revision:
+        print("db downgrade needs a revision, e.g. `assistant db downgrade 0001`", file=sys.stderr)
+        return 2
+    backup = migrate.downgrade(settings.db_path, settings.backups_dir, revision)
+    print(f"now at {migrate.current_revision(settings.db_path) or 'base (empty)'}; backup: {backup.name}")
+    return 0
+
+
+def cmd_retention(settings, action: str) -> int:
+    from assistant.storage import retention
+
+    rules = {"retention_days": settings.retention_days, "trash_days": settings.trash_days}
+    if action == "rules":
+        print(retention.describe_rules(**rules))
+        return 0
+    store = open_data(settings)
+    try:
+        if action == "preview":
+            plan = retention.preview(store, utc_now(), **rules)
+            for section, items in plan.items():
+                print(f"{section} ({len(items)}):")
+                for item in items:
+                    print(f"  {item['kind']:<13} {item['id']}  {item['title']}")
+        else:
+            counts = retention.apply(store, utc_now(), **rules, runs_dir=settings.runs_dir)
+            for name, count in counts.items():
+                print(f"{name}: {count}")
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_search(settings, words: list[str]) -> int:
+    store = open_data(settings)
+    try:
+        for hit in store.search(" ".join(words)):
+            print(f"{hit['kind']:<8} {hit['id']}  {hit['title'] or ''}  {hit['snippet']}")
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_seed_import(settings, old_todo: bool) -> int:
+    if not check_seed(settings.seed_dir)["exists"]:
+        print(f"seed folder not found: {settings.seed_dir} (set seed_dir in config.toml)", file=sys.stderr)
+        return 1
+    store = open_data(settings)
+    try:
+        reports = [import_seed(store, settings.seed_dir, settings.timezone)]
+        if old_todo:
+            reports.append(import_old_todo_csv(store, settings.seed_dir / "tasks" / "old-todo-export.csv",
+                                               settings.timezone))
+    finally:
+        store.close()
+    for report in reports:
+        print("created      :", report.created or "nothing")
+        print("already there:", report.already_there or "nothing")
+        for problem in report.problems:
+            print("  PROBLEM", problem)
+    return 1 if any(r.problems for r in reports) else 0
+
+
+def cmd_seed(settings, action: str = "check", old_todo: bool = False) -> int:
+    if action == "import":
+        return cmd_seed_import(settings, old_todo)
     report = check_seed(settings.seed_dir)
     print(f"seed_dir: {report['path']}")
     if not report["exists"]:
@@ -91,6 +192,12 @@ def main(argv: list[str] | None = None) -> int:
     with observability.track(f"cli.{args.command}", overrides=sorted(overrides)):
         if args.command == "check":
             return cmd_check(settings, setting_sources(args.config, args.env_file, overrides))
+        if args.command == "runs":
+            return cmd_runs(settings, args.last)
+        if args.command == "db":
+            return cmd_db(settings, args.action, args.revision)
+        if args.command == "retention":
+            return cmd_retention(settings, args.action)
         if args.command == "seed":
-            return cmd_seed(settings)
-        return cmd_runs(settings, args.last)
+            return cmd_seed(settings, args.action, args.old_todo)
+        return cmd_search(settings, args.text)
