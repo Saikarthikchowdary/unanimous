@@ -101,7 +101,8 @@ def _explain(exc: ValidationError, origin: dict) -> str:
     return "\n".join(lines)
 
 
-def load_settings(config_file="config.toml", env_file=".env", overrides=None) -> Settings:
+def _merge_layers(config_file, env_file, overrides) -> tuple[dict, dict]:
+    """Merge every source, lowest priority first; later layers overwrite earlier ones."""
     layers = [
         ("config file", _read_toml(Path(config_file))),
         (".env file", _pick_env(dotenv_values(env_file))),
@@ -113,6 +114,17 @@ def load_settings(config_file="config.toml", env_file=".env", overrides=None) ->
         for key, value in values.items():
             merged[key] = value
             origin[key] = source_name
+    return merged, origin
+
+
+def setting_sources(config_file="config.toml", env_file=".env", overrides=None) -> dict:
+    """Which source each setting's value came from ("default" if none set it)."""
+    _, origin = _merge_layers(config_file, env_file, overrides)
+    return {name: origin.get(name, "default") for name in Settings.model_fields}
+
+
+def load_settings(config_file="config.toml", env_file=".env", overrides=None) -> Settings:
+    merged, origin = _merge_layers(config_file, env_file, overrides)
     try:
         return Settings(**merged)
     except ValidationError as exc:
@@ -136,6 +148,11 @@ class SettingsStore:
         self.overrides = dict(overrides or {})
         self._settings = load_settings(self.config_file, self.env_file, self.overrides)
         self._mtime = self._config_mtime()
+        self._listeners = []
+
+    def on_change(self, listener) -> None:
+        """Call listener(new_settings) whenever a live setting changes."""
+        self._listeners.append(listener)
 
     def _config_mtime(self) -> int | None:
         return self.config_file.stat().st_mtime_ns if self.config_file.exists() else None
@@ -160,6 +177,8 @@ class SettingsStore:
         if live:
             self._settings = self._settings.model_copy(update={n: getattr(new, n) for n in live})
             logger.info("Settings updated live: %s", sorted(live))
+            for listener in self._listeners:
+                listener(self._settings)
         if needs_restart:
             logger.warning("Changed but need a restart to apply: %s", sorted(needs_restart))
 
@@ -173,7 +192,11 @@ def init_settings(config_file="config.toml", env_file=".env", overrides=None) ->
     return _store.get()
 
 
-def get_settings() -> Settings:
+def get_store() -> SettingsStore:
     if _store is None:
         init_settings()
-    return _store.get()
+    return _store
+
+
+def get_settings() -> Settings:
+    return get_store().get()

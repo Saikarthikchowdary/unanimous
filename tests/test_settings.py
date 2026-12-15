@@ -4,9 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from assistant.settings import SettingsError, SettingsStore, load_settings, require_anthropic_key
-
-FAKE_KEY = "sk-ant-FAKE-test-key-0000"
+from assistant.settings import (
+    SettingsError,
+    SettingsStore,
+    load_settings,
+    require_anthropic_key,
+    setting_sources,
+)
+from tests.conftest import FAKE_KEY
 
 
 def write(path: Path, text: str) -> Path:
@@ -36,6 +41,18 @@ def test_order_config_then_env_file_then_environment_then_override(tmp_path, mon
     assert settings.log_level == "DEBUG"        # override beats config file
     assert settings.retention_days == 20        # .env beats config file
     assert settings.port == 9002                # environment beats .env
+
+
+def test_sources_report_where_each_value_came_from(tmp_path, monkeypatch):
+    config = write(tmp_path / "config.toml", 'log_level = "ERROR"\n')
+    monkeypatch.setenv("ASSISTANT_PORT", "9002")
+
+    sources = setting_sources(config, tmp_path / "none.env", overrides={"timezone": "UTC"})
+
+    assert sources["log_level"] == "config file"
+    assert sources["port"] == "environment variable"
+    assert sources["timezone"] == "override"
+    assert sources["data_dir"] == "default"
 
 
 def test_typo_in_setting_name_suggests_the_right_one(tmp_path):
