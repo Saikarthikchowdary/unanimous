@@ -67,10 +67,44 @@ release changes its shape, and a copy is saved to `data/backups/` first.
   with a conflict that names the field, so nothing is overwritten silently.
 * What gets deleted with what is described in `docs/m2-design.md` ("Linking rules").
 
+## Local API (M3)
+
+```powershell
+assistant token          # prints a random token; put it in .env as ASSISTANT_API_TOKEN=...
+assistant serve          # http://127.0.0.1:8765 ; try it in the browser at http://127.0.0.1:8765/docs
+```
+
+* **Only this computer:** the server listens on 127.0.0.1 and refuses to start on any other address.
+  Requests addressed to another host name are refused too.
+* **Token:** every `/api/...` call needs `Authorization: Bearer <ASSISTANT_API_TOKEN>`.
+  `/health`, `/api` and `/docs` need none and show no data. `/docs` loads nothing from the internet.
+* **Workspaces:** the assistant may only touch the folders under `[workspaces]` in config.toml
+  (see `config.example.toml`). Paths are relative to a workspace; hidden files (`.name`) are invisible.
+* **Changing things:** read first, then send the `ETag` back as `If-Match`. An out-of-date copy is
+  merged when it changed other fields, and refused (409) when it changed the same field.
+* **Safe retries:** send an `Idempotency-Key` header with writes; a repeat is not carried out twice.
+* **Repeating events:** `recurrence` is an RRULE (`FREQ=WEEKLY;BYDAY=MO`). Move or cancel one
+  occurrence with `PUT`/`DELETE /api/v2/events/{id}/occurrences/{YYYY-MM-DDTHH:MM}`.
+  Read the calendar with `GET /api/v2/events/occurrences?start=...&end=...`.
+* **Limits:** `rate_limit_per_minute` (429 + Retry-After) and `max_request_kb` (413), both live.
+* **Versions:** `/api/v2` is current; `/api/v1` still works until 30 June 2027 and says so in its headers.
+* **Hooks:** `[[hooks]]` in config.toml run your own script when tasks/events change (JSON on stdin).
+  `GET /api/v2/hooks/deliveries` shows what each script was told.
+* **Errors** always look like `{"error": {"code", "message", "details", "request_id"}}`; the
+  `request_id` is also in the `X-Request-ID` header and in the run record of that request.
+
+Example (PowerShell):
+```powershell
+$h = @{ Authorization = "Bearer <your token>" }
+Invoke-RestMethod http://127.0.0.1:8765/api/v2/tasks -Headers $h -Method Post -ContentType application/json -Body '{"title":"Send charter"}'
+```
+Rules and reasons: `docs/m3-design.md`.
+
 ## Demonstrations
 
 ```powershell
 python scripts/demo_m2.py     # Marcus's year: upgrade, history/restore, search, merge/conflict, delete, retention
+python scripts/demo_m3.py     # Aisha: token, retries, weekly meeting + clock change, clash, stale tab, folders, hooks, v1
 ```
 Demos use a temporary folder and never touch your `data/`.
 
@@ -89,7 +123,8 @@ data/
 ```
 
 * `assistant runs` lists recent runs, newest first, with event, error and cost counts.
-* A *run* is one start of the app (one CLI command, later one server start).
+* A *run* is one start of the app (one CLI command, or one `assistant serve`).
+* Every API request is one `http.request` entry in its server run: route, status, duration, request id.
 * Secrets and key-shaped text are masked (`***`) and long text is shortened before anything is written.
 
 ## Tests
@@ -116,9 +151,13 @@ read. See `docs/seed-tests.md` for what each milestone tests with the seed.
 ## Project layout
 
 ```
-src/assistant/   settings.py, logging_setup.py, observability.py, redact.py, domain.py, bootstrap.py, cli.py
-  storage/       db.py, models.py, repository.py, search.py, retention.py, migrate.py, migrations/
+src/assistant/   settings.py, logging_setup.py, observability.py, redact.py, domain.py, bootstrap.py, cli.py, seed.py
+                 boundary.py (workspaces), recurrence.py, ics.py, timephrases.py, hooks.py
+  storage/       db.py, models.py, repository.py, search.py, retention.py, migrate.py, migrations/,
+                 idempotency.py, hooklog.py
+  services/      tasks.py, calendar.py, notes.py, files.py, records.py, container.py, errors.py
+  api/           FastAPI app: __init__.py (create_app), routes/, schemas.py, errors.py, security.py, versions.py
 scripts/         demonstration scripts
-tests/           pytest tests (+ fixtures/)
+tests/           pytest tests (+ fixtures/, seed/ = real seed data tests)
 docs/            per-milestone plan and design notes, gap log
 ```

@@ -9,7 +9,7 @@
 | G5 | M6 | sentence-transformers downloads a model | One-time download at setup, then HF_HUB_OFFLINE=1 | Ground rule: only LLM calls leave the machine |
 | G6 | M5 | Only one provider key (Claude) | Fallback between Claude models; second provider built but disabled | Meets the requirement without a second paid key |
 | G7 | All | Seed data is on a second machine only | Normal tests use our own fixtures in tests/fixtures; seed tests (tests/seed/) read the folder named by `seed_dir` and are skipped where it is missing (see G25) | A clean checkout must pass anywhere; the seed machine still tests against real data |
-| G8 | All | Is seed data committed? | Decide after inspecting it (fake keys may trip GitHub secret scanning) | Avoid a blocked push or leaking key-like strings |
+| G8 | All | Is seed data committed? | No (see G23): `seed-data/` is git-ignored; each machine sets `seed_dir` | Seed files hold key-like strings and personal-looking data |
 | G9 | M1 | Can secrets go in config.toml or on the command line? | No: refused with an error; secrets only in .env / environment | Keeps keys in one git-ignored place; avoids shell history; M5 requires keys from .env |
 | G10 | M1 | What if a live edit to config.toml is invalid? | Ignore it, keep the old settings, log an error | A typo mid-month must not crash a running assistant |
 | G11 | M1 | Library choices | Dropped pydantic-settings for plain pydantic + python-dotenv with our own merge; added tzdata | Precedence visible in one list; Windows has no timezone database |
@@ -30,3 +30,18 @@
 | G26 | M1–M2 | Seed field names are undocumented | Tolerant importer (common spellings) that reports unknown shapes with file, record and keys | Lets the seed tests run on the seed machine without guessing silently |
 | G27 | M1 | Key-like values sit inside ordinary text in the seed | Redaction also masks `name = value` / `name: value` secrets and AWS/GitHub/Slack key shapes | Seed guide: "treat key-like values as if they were real when you think about logs" |
 | G28 | M2 | Importing the same seed twice | Stable ids derived from seed ids (uuid5): re-import finds existing records | Demos and tests can re-run safely |
+| G29 | M3 | What may the API touch on disk? | Only named workspaces from config.toml; relative paths only; hidden files are outside | "Restrict it to my work folder, always"; the seed's hidden files hold key-like values |
+| G30 | M3 | Should an outside path say "forbidden"? | No: outside, hidden and missing all answer the same 404; text-only problems (`..`, absolute) answer 422 | "Was I ever allowed to know it exists?" - a different answer would confirm it exists |
+| G31 | M3 | "Documentation you can try out in the browser" vs "only LLM calls leave the machine" | Own `/docs` page (no CDN), strict Content-Security-Policy; `/openapi.json` for tools | FastAPI's Swagger UI downloads its JavaScript from the internet |
+| G32 | M3 | Which file operations in M3? | List, read, write (atomic, ETag-protected); no delete/move until M8 | Destructive file actions need M8's dry-run and approvals |
+| G33 | M3 | What is a clash? | Overlapping real (UTC) times; returned as a hint, never a refusal | Double-booking is sometimes on purpose; same clock time in two zones is not a clash |
+| G34 | M3 | How are single occurrences named? | Original local start `YYYY-MM-DDTHH:MM` (like RFC 5545 RECURRENCE-ID); series changes clear exceptions | Stable name even after the occurrence is moved |
+| G35 | M3 | Times skipped or repeated by clock changes | Skipped -> shifted forward; repeated -> the first one | RFC 5545 behaviour; same as Python zoneinfo fold=0 |
+| G36 | M3 | Rate/size limit values and behaviour | 300 requests/minute per client (429 + Retry-After); 1024 KB body (413); both live settings | Generous for a person and their scripts; stops runaway loops; can be tightened without restart |
+| G37 | M3 | Phase-out plan for API versions | v1 deprecated with Sunset 2027-06-30 and Link to v2; 410 after that; usage recorded per version | Scripts can notice in time; the user can see who still uses v1 |
+| G38 | M3 | How do hooks reach local scripts? | Command from config.toml, JSON on stdin, no shell, secrets stripped, background, logged; one try (retries in M4) | Works with any language; cannot be added through the API |
+| G39 | M3 | Which settings are live? (adds to G2) | rate_limit_per_minute and max_request_kb live; workspaces and hooks need a restart | Limits are safe to change any time; access and programs to run should change deliberately |
+| G40 | M3 | Starlette warns that its test client prefers an httpx successor | Keep httpx (pinned), silence that one warning in pytest | Works fully today; revisit when upgrading |
+| G41 | M3 | Date phrases ("next Friday") are in the seed guide but not the brief | Small rule-based parser that answers exactly or says "not understood", never guesses; LLM handles the rest in M5 | A wrong time is worse than asking again |
+| G42 | M3 | "next Friday" | The Friday of next week (Monday-based); a date without a year = the nearest such date | Common usage; documented so it can be checked against the seed phrases |
+| G43 | M3 | FastAPI now depends on `opentelemetry-api` | Allowed: the API package alone records and sends nothing; a test fails if an OpenTelemetry SDK or exporter is ever installed or configured | Ground rule "no usage tracking", made checkable |

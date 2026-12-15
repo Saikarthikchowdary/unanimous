@@ -22,6 +22,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from assistant.recurrence import RecurrenceError, normalise_rule, validate_event
 from assistant.storage import NotFoundError, StorageError
 
 # The seed guide's reference frame: "today is early March 2026, time zone Asia/Kolkata".
@@ -284,10 +285,71 @@ def event_values(record: dict, timezone: str) -> tuple[dict | None, str | None]:
     location = pick(record, "location", "place", "where")
     if location:
         values["location"] = str(location)
-    recurrence = pick(record, "recurrence", "rrule", "repeat", "recurring", "repeats")
-    if recurrence:
-        values["recurrence"] = recurrence if isinstance(recurrence, str) else json.dumps(recurrence)
+    raw_rule = pick(record, "recurrence", "rrule", "repeat", "recurring", "repeats")
+    if raw_rule and raw_rule is not True:
+        try:
+            values["recurrence"] = normalise_rule(raw_rule)
+        except RecurrenceError as exc:
+            return None, str(exc)
+    raw_exceptions = pick(record, "exceptions", "exdates", "exdate", "overrides", "modified_occurrences",
+                          "moved_occurrences", "cancelled_dates", "skip")
+    if raw_exceptions:
+        if not values.get("recurrence"):
+            return None, "has exceptions but no repeat rule"
+        exceptions, problem = _seed_exceptions(raw_exceptions, start, str(zone))
+        if problem:
+            return None, problem
+        values["exceptions"] = exceptions
+    try:
+        validate_event(values)
+    except (RecurrenceError, ValueError) as exc:
+        return None, str(exc)
     return values, None
+
+
+def _occurrence_name(value, series_start: datetime, zone: str) -> str | None:
+    """'2026-03-16' or '2026-03-16T10:00' (local) or an ISO time with offset -> 'YYYY-MM-DDTHH:MM'."""
+    text = str(value).strip()
+    if len(text) == 10:                                   # a date: the series' usual local time that day
+        local_time = series_start.astimezone(ZoneInfo(zone)).strftime("%H:%M")
+        text = f"{text}T{local_time}"
+    moment = parse_seed_time(text, zone)
+    if moment is None:
+        return None
+    return moment.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%dT%H:%M")
+
+
+def _seed_exceptions(raw, series_start: datetime, zone: str) -> tuple[dict, str | None]:
+    """Accepts: a list of dates (cancelled), a list of objects ({"date"/"original": ..., "new_start":
+    ..., "new_end": ... or "cancelled": true}), or an object {original: change}."""
+    items = list(raw.items()) if isinstance(raw, dict) else [(None, item) for item in
+                                                             (raw if isinstance(raw, list) else [raw])]
+    exceptions = {}
+    for key, item in items:
+        if isinstance(item, dict):
+            original = key or pick(item, "original_start", "original", "occurrence", "recurrence_id",
+                                   "instance", "date", "on")
+            cancelled = bool(pick(item, "cancelled", "canceled", "skip", default=False)) or \
+                str(pick(item, "status", default="")).lower() in {"cancelled", "canceled"}
+            new_start = pick(item, "new_start", "moved_to", "start_at", "start", "new_start_at")
+            new_end = pick(item, "new_end", "end_at", "end", "new_end_at")
+        else:
+            original, cancelled, new_start, new_end = (key or item), (key is None or item in (True, "cancelled")), None, None
+        name = _occurrence_name(original, series_start, zone) if original else None
+        if name is None:
+            return {}, f"unreadable exception {item!r}"
+        if cancelled or new_start is None:
+            exceptions[name] = {"cancelled": True}
+            continue
+        start = parse_seed_time(new_start, zone)
+        end = parse_seed_time(new_end, zone) if new_end else None
+        if start is None:
+            return {}, f"unreadable moved time {new_start!r}"
+        if end is None:
+            end = start + timedelta(hours=1)
+        exceptions[name] = {"start_at": start.astimezone(ZoneInfo("UTC")).isoformat(),
+                            "end_at": end.astimezone(ZoneInfo("UTC")).isoformat()}
+    return exceptions, None
 
 
 def conversation_parts(data, fallback_title: str) -> tuple[str, list[tuple[str, str]], str | None]:

@@ -29,7 +29,11 @@ fails and lists **file, record and the keys it saw**: that output is all that is
 | | tasks + `tasks/old-todo-export.csv` | created, finished, reopened; old tool export | the CSV adds no duplicates of existing tasks | done |
 | | a seed task | two writers on one record | merge different fields, conflict on the same field | done |
 | | calendar | times stored safely | every event ends after it starts, stored in UTC | done |
-| **M3** Service + API | `calendar/events.json`, `partner-calendar-export.ics`, `phrases/time-phrases.json`, `files/workspace` vs `workspace-old/ accountant/ journal/` | recurrence + DST, clashes that are only time-zone illusions, date phrases, folder boundary, awkward names (accents, Hindi, long chains, hidden files) | planned with M3 | planned |
+| **M3** Service + API | `calendar/events.json` | one-off, repeating, all-day, multi-zone; clock changes | every occurrence ends after it starts; repeating events keep their local clock time | done (`test_m3_seed.py`) |
+| | `calendar/events.json` | clashes vs time-zone illusions | reported clashes are exactly the real (UTC) overlaps | done |
+| | `calendar/partner-calendar-export.ics` | another tool's export | imports with no problems; importing twice adds nothing | done |
+| | `phrases/time-phrases.json` | how people phrase dates | each phrase is answered exactly or "not understood", never wrong | done |
+| | `files/workspace` vs `workspace-old/`, `accountant/`, `journal/` | "only my work folder"; awkward names; hidden files | every normal file listed and readable; hidden files invisible; neighbours unreachable and never confirmed | done |
 | **M4** Jobs + streaming | `documents/misc/` (broken PDF, empty file, unsupported type, scanned image), `inbox/`, date phrases | files that are not what they claim, items arriving, missed reminders | planned with M4 | planned |
 | **M5** Gateway + agents | `conversations/` (short + long), `profile/personas.json`, `vocabulary.json`, `feedback-samples.json` | preferences stated early survive shortening; "the report" ambiguity; rated replies | planned with M5 (no live LLM in tests) | planned |
 | **M6** RAG | `documents/`, `documents-catalog.json`, `files/` | versions (charter v1/v2, leave policy 2025/2026), `-copy` duplicates, contradictions, unanswerable questions, folders that must stay out | own question set built from seed facts | planned |
