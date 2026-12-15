@@ -2,6 +2,7 @@
 
     assistant check                      validate settings, show each value and where it came from
     assistant runs [--last N]            list recent runs (newest first) with a short summary
+    assistant seed check                 is seed_dir pointing at a complete seed folder?
     assistant --set log_level=DEBUG ...  override any non-secret setting for this run only
 """
 
@@ -10,6 +11,7 @@ import sys
 
 from assistant import observability
 from assistant.bootstrap import start
+from assistant.seed import check_seed, seed_status_line
 from assistant.settings import LIVE_SETTINGS, SECRET_SETTINGS, Settings, SettingsError, setting_sources
 
 
@@ -36,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("check", help="validate settings and show where each value came from")
     runs = commands.add_parser("runs", help="list recent runs, newest first")
     runs.add_argument("--last", type=int, default=10)
+    seed = commands.add_parser("seed", help="seed (sample) data")
+    seed.add_argument("action", choices=["check"])
     return parser
 
 
@@ -48,6 +52,7 @@ def cmd_check(settings, sources) -> int:
         print(f"{name:<18} {shown:<28} {sources[name]:<22} {applies}")
     print()
     print(f"data folder : {settings.data_dir.resolve()}")
+    print(f"seed data   : {seed_status_line(settings.seed_dir)}")
     print(f"logs        : {settings.logs_dir.resolve()}")
     print(f"this run    : {observability.get_recorder().run_dir.resolve()}")
     return 0
@@ -58,6 +63,20 @@ def cmd_runs(settings, last: int) -> int:
         s = observability.summarize_run(run_dir)
         print(f"{s['run_id']}  events={s['events']:<4} errors={s['errors']:<3} cost=${s['total_cost_usd']}")
     return 0
+
+
+def cmd_seed(settings) -> int:
+    report = check_seed(settings.seed_dir)
+    print(f"seed_dir: {report['path']}")
+    if not report["exists"]:
+        print("NOT FOUND. Set it in config.toml, e.g.  seed_dir = 'C:\\Users\\you\\Downloads\\seed-data'",
+              file=sys.stderr)
+        return 1
+    for item in report["found"]:
+        print(f"  ok       {item}")
+    for item in report["missing"]:
+        print(f"  MISSING  {item}")
+    return 0 if not report["missing"] else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -72,4 +91,6 @@ def main(argv: list[str] | None = None) -> int:
     with observability.track(f"cli.{args.command}", overrides=sorted(overrides)):
         if args.command == "check":
             return cmd_check(settings, setting_sources(args.config, args.env_file, overrides))
+        if args.command == "seed":
+            return cmd_seed(settings)
         return cmd_runs(settings, args.last)

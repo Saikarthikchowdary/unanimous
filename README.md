@@ -64,13 +64,28 @@ data/
 ## Tests
 
 ```powershell
-pytest            # no network, no API key, never touches data/ or your config
+python -m pytest  # no network, no API key, never touches data/ or your config
 ```
+Use `python -m pytest` rather than plain `pytest`: it always runs the pytest inside this
+project's venv, even if another Python on the machine has its own pytest on the PATH.
+
+### Seed tests (real sample data)
+
+Tests in `tests/seed/` use the seed data (Meera Iyer's world). They run only on a machine where
+`seed_dir` in `config.toml` points at the seed folder, and are skipped elsewhere. The seed folder
+is never committed (`seed-data/` is git-ignored).
+
+```powershell
+python -m pytest -m seed -v   # only the seed tests
+assistant seed check          # is seed_dir pointing at a complete seed folder?
+```
+pytest's first lines say where it looked: `seed data: <path> (found / NOT found ...)`.
+See `docs/seed-tests.md` for what each milestone tests with the seed.
 
 ## Project layout
 
 ```
-src/assistant/   settings.py, logging_setup.py, observability.py, redact.py, domain.py, bootstrap.py, cli.py
-tests/           pytest tests (+ fixtures/)
+src/assistant/   settings.py, logging_setup.py, observability.py, redact.py, domain.py, bootstrap.py, cli.py, seed.py
+tests/           pytest tests (+ fixtures/, seed/ = real seed data tests)
 docs/            per-milestone plan and design notes, gap log
 ```

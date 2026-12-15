@@ -1,4 +1,7 @@
 import logging
+import os
+import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -7,6 +10,44 @@ from assistant.logging_setup import APP_LOGGER
 from assistant.settings import ENV_NAMES
 
 FAKE_KEY = "sk-ant-FAKE-test-key-0000"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def find_seed_dir() -> Path:
+    """Where the real seed data is on THIS machine (read-only; nothing else from config is used).
+
+    1. ASSISTANT_SEED_DIR environment variable
+    2. seed_dir in the project's config.toml
+    3. ./seed-data
+    """
+    if os.environ.get("ASSISTANT_SEED_DIR"):
+        return Path(os.environ["ASSISTANT_SEED_DIR"])
+    config = PROJECT_ROOT / "config.toml"
+    try:
+        with config.open("rb") as file:
+            value = tomllib.load(file).get("seed_dir")
+        if value:
+            path = Path(value)
+            return path if path.is_absolute() else PROJECT_ROOT / path
+    except (OSError, tomllib.TOMLDecodeError):
+        pass
+    return PROJECT_ROOT / "seed-data"
+
+
+# Worked out once, before any test removes ASSISTANT_* environment variables.
+SEED_DIR = find_seed_dir()
+
+
+def pytest_report_header(config):
+    found = "found" if SEED_DIR.is_dir() else "NOT found - seed tests will be skipped"
+    return f"seed data: {SEED_DIR} ({found})"
+
+
+@pytest.fixture
+def seed_dir() -> Path:
+    if not SEED_DIR.is_dir():
+        pytest.skip(f"seed data not found at {SEED_DIR} (set seed_dir in config.toml)")
+    return SEED_DIR
 
 
 @pytest.fixture(autouse=True)
