@@ -105,5 +105,5 @@ def test_retention_is_recorded_in_observability(store, isolated_run):
 
 def test_rules_can_be_read_in_plain_words():
     text = retention.describe_rules(365, 30)
-    assert "Finished or cancelled tasks go to the trash  365  days" in text
-    assert "deleted for good after  30  days" in text
+    assert "Finished or cancelled tasks go to the trash 365 days" in text
+    assert "deleted for good after 30 days" in text

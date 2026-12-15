@@ -45,10 +45,41 @@ Settings come from several places. **Later sources win:**
 Stop the assistant, move the whole `data` folder, set `data_dir = 'E:\assistant-data'` in `config.toml`
 (single quotes keep Windows backslashes), start again. Nothing inside the folder stores absolute paths.
 
+## Your data (M2)
+
+Everything lives in one SQLite file, `data/assistant.db`. It is upgraded automatically when a new
+release changes its shape, and a copy is saved to `data/backups/` first.
+
+| Command | What it does |
+|---|---|
+| `assistant db status` | which schema version the database is at, and the latest one |
+| `assistant db upgrade` | upgrade now (normally automatic), backup first |
+| `assistant db downgrade 0001` | go back to an older schema, backup first |
+| `assistant db backup` | make a manual copy in `data/backups/` |
+| `assistant search kestrel uptime` | full-text search over notes, tasks and messages |
+| `assistant retention rules` | how long data is kept, in plain words |
+| `assistant retention preview` | what would be moved to the trash / deleted now, and what expires within 7 days |
+| `assistant retention apply` | carry out the retention rules |
+
+* **Deleting** moves things to the trash; they can be brought back for `trash_days` (default 30).
+* **History:** every change keeps a snapshot; any earlier version can be restored (as a new version).
+* **Two edits at once:** changes to different fields are merged; changes to the same field are refused
+  with a conflict that names the field, so nothing is overwritten silently.
+* What gets deleted with what is described in `docs/m2-design.md` ("Linking rules").
+
+## Demonstrations
+
+```powershell
+python scripts/demo_m2.py     # Marcus's year: upgrade, history/restore, search, merge/conflict, delete, retention
+```
+Demos use a temporary folder and never touch your `data/`.
+
 ## Where to look when something goes wrong
 
 ```
 data/
+├── assistant.db                  the database (+ -wal / -shm helper files while running)
+├── backups/                      copies taken before every schema change
 ├── logs/assistant.log            JSON lines, one per log message, each with its run_id
 └── runs/
     ├── latest.txt                path of the newest run folder
@@ -71,6 +102,8 @@ pytest            # no network, no API key, never touches data/ or your config
 
 ```
 src/assistant/   settings.py, logging_setup.py, observability.py, redact.py, domain.py, bootstrap.py, cli.py
+  storage/       db.py, models.py, repository.py, search.py, retention.py, migrate.py, migrations/
+scripts/         demonstration scripts
 tests/           pytest tests (+ fixtures/)
 docs/            per-milestone plan and design notes, gap log
 ```

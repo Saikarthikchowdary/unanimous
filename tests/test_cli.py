@@ -49,3 +49,39 @@ def test_secret_name_with_spaces_is_still_refused(tmp_path, capsys):
 
     assert code == 1
     assert "put it in .env" in capsys.readouterr().err
+
+
+def test_db_commands_create_upgrade_and_report(tmp_path, capsys):
+    assert run_cli(tmp_path, "db", "status") == 0
+    assert "not created yet" in capsys.readouterr().out
+
+    assert run_cli(tmp_path, "db", "upgrade") == 0
+    run_cli(tmp_path, "db", "status")
+    assert "version  : 0002" in capsys.readouterr().out
+
+    assert run_cli(tmp_path, "db", "downgrade", "0001") == 0
+    assert "now at 0001" in capsys.readouterr().out
+
+
+def test_search_and_retention_commands(tmp_path, capsys):
+    from assistant.storage import open_store
+
+    store = open_store(tmp_path / "data" / "assistant.db", tmp_path / "data" / "backups")
+    store.notes.create({"title": "Kestrel reference call", "body": "ask about uptime"})
+    store.close()
+
+    assert run_cli(tmp_path, "search", "uptime") == 0
+    assert "Kestrel reference call" in capsys.readouterr().out
+
+    assert run_cli(tmp_path, "retention", "rules") == 0
+    assert "stay until YOU delete them" in capsys.readouterr().out
+
+    assert run_cli(tmp_path, "retention", "preview") == 0
+    assert "to_trash (0)" in capsys.readouterr().out
+
+
+def test_search_text_is_not_written_to_run_records(tmp_path, isolated_run):
+    run_cli(tmp_path, "search", "my", "private", "query")
+    from assistant import observability
+    run_dir = observability.get_recorder().run_dir
+    assert "private" not in (run_dir / "events.jsonl").read_text(encoding="utf-8")

@@ -20,3 +20,10 @@ def start(command: str, config_file="config.toml", env_file=".env", overrides=No
     get_store().on_change(apply_log_level)                           # 4. live log-level changes
     logger.debug("Started %s, run %s", command, observability.current_run_id())
     return settings
+
+
+def open_data(settings: Settings):
+    """Open the database, upgrading it first if this release has a newer schema (with a backup)."""
+    from assistant.storage import open_store
+
+    return open_store(settings.db_path, settings.backups_dir)

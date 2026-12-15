@@ -1,12 +1,12 @@
 """How long data is kept, in plain words (this text is also shown by `assistant retention rules`):
 
-1. Finished or cancelled tasks go to the trash  <retention_days>  days after they were finished.
-2. Conversations nobody has touched for  <retention_days>  days go to the trash, unless pinned.
+1. Finished or cancelled tasks go to the trash <retention_days> days after they were finished.
+2. Conversations nobody has touched for <retention_days> days go to the trash, unless pinned.
 3. Notes, events, projects, workflows and memories stay until YOU delete them.
-4. Anything in the trash is deleted for good after  <trash_days>  days.
-5. The change history of a record keeps the last  <retention_days>  days, but always at least
+4. Anything in the trash is deleted for good after <trash_days> days.
+5. The change history of a record keeps the last <retention_days> days, but always at least
    its newest entry. History is deleted together with its record.
-6. Run records (data/runs) older than  <retention_days>  days are removed.
+6. Run records (data/runs) older than <retention_days> days are removed.
 
 Nothing goes straight from "in use" to "gone": rule 1 and 2 only move things to the trash,
 so there is always a trash period in which they can be brought back.

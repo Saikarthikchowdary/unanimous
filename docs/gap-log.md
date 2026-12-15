@@ -17,3 +17,10 @@
 | G13 | M1 | What may observability store? | Event names, status, timings, cost, short masked details; never message/note bodies or secrets; text cut to 300 chars | "Keep sensitive data out of what it stores" |
 | G14 | M1 | Which date groups the run folders? | UTC date | Same rule as all stored times; avoids DST/travel ambiguity |
 | G15 | M1 | How do old saved records stay readable? | schema_version on every model + step-by-step upgrade functions; newer-than-known versions refused clearly | "A note saved on the first day still has to open" |
+| G16 | M2 | What does "delete" mean? | Two stages: trash (restorable for trash_days), then purge | Marcus's surprise when deleting a project must be undoable |
+| G17 | M2 | What goes with a deleted project? | Its tasks; notes/events/memories are kept (unlinked on purge) | Tasks belong to the project; notes and events are the user's own writing / shared calendar |
+| G18 | M2 | Which merge rule for two writers? | Field-level merge; same-field change is a conflict; stale save refused | Never lose an edit silently; no locks that a forgotten tab could hold |
+| G19 | M2 | What is "old data nobody asked about"? | Finished tasks and idle conversations after retention_days; notes never expire by age | Expiring someone's notes would destroy their writing; finished/idle items are safe to tidy |
+| G20 | M2 | Are messages editable? | No, append-only; no history needed | A conversation is a record of what was said |
+| G21 | M2 | How do upgrades stay safe? | Automatic backup before every schema change; foreign keys off during, checked after | SQLite cannot run all DDL in one transaction; table rebuilds would fire cascades |
+| G22 | M2 | Seed data loader | Deferred until the seed files are available on this machine | Their exact formats are unknown; guessing would produce a loader that does not fit |
