@@ -341,6 +341,11 @@ class TaskRepository(Repository):
             row.completed_at = utc_now() if row.status == TaskStatus.DONE else None
 
 
+def _as_utc(value: datetime) -> datetime:
+    """A stored time as a UTC moment (times without a zone are already UTC in the database)."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
 class EventRepository(Repository):
     kind, model = "event", Event
     editable = {"project_id", "title", "start_at", "end_at", "timezone", "location", "recurrence", "exceptions"}
@@ -349,7 +354,9 @@ class EventRepository(Repository):
     title_field = "title"
 
     def _check(self, row, changed):
-        if row.end_at <= row.start_at:
+        # Compare real moments (UTC), not wall clocks: two times in the same zone compare by their
+        # wall-clock reading, so 02:30 -> 03:30 on a "spring forward" night looked fine but is 0 minutes.
+        if _as_utc(row.end_at) <= _as_utc(row.start_at):
             raise DataValidationError("event: must end after it starts")
         try:
             ZoneInfo(row.timezone)

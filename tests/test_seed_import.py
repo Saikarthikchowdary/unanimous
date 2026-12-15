@@ -102,3 +102,58 @@ def test_seed_times_without_zone_use_ist():
     assert parse_seed_time("2026-03-02 10:00").isoformat() == "2026-03-02T10:00:00+05:30"
     assert parse_seed_time("2026-03-02T04:30:00Z").isoformat() == "2026-03-02T04:30:00+00:00"
     assert parse_seed_time("not a date") is None
+
+
+# ---------- found by the real seed on laptop2 (gap G44) ----------
+
+def test_hand_written_due_days():
+    from datetime import date
+
+    from assistant.seed import parse_loose_day
+    assert parse_loose_day("27/02/2026") == date(2026, 2, 27)
+    assert parse_loose_day("02/03/2026") == date(2026, 3, 2)                      # day first
+    assert parse_loose_day("02/03/2026", day_first=False) == date(2026, 2, 3)
+    assert parse_loose_day("15-Mar") == date(2026, 3, 15)                         # nearest 15 March
+    assert parse_loose_day("Mar 15") == date(2026, 3, 15)
+    assert parse_loose_day("15 March 2027") == date(2027, 3, 15)
+    assert parse_loose_day("2026-02-27") == date(2026, 2, 27)
+    for not_exact in ("fri", "Jul 2026", "soon", "31/02/2026", "15-Foo"):
+        assert parse_loose_day(not_exact) is None, not_exact
+
+
+def test_day_order_is_decided_for_the_whole_file():
+    from assistant.seed import day_first_order
+    assert day_first_order(["27/02/2026", "02/03/2026"]) is True
+    assert day_first_order(["02/27/2026", "02/03/2026"]) is False
+    assert day_first_order(["02/03/2026"]) is True                                # no proof: India's order
+
+
+def test_old_csv_with_loose_due_dates_imports_every_row(store, tmp_path):
+    path = tmp_path / "old-todo-export.csv"
+    path.write_text("Done,Due,List,Notes,Task\n"
+                    "no,27/02/2026,Work,,Send status\n"
+                    "no,02/03/2026,Work,,Book venue\n"
+                    "no,15-Mar,Personal,,Renew photos\n"
+                    "no,fri,Work,call first,Ping Arjun\n"
+                    "no,Jul 2026,Personal,,Plan trip\n", encoding="utf-8")
+    report = import_old_todo_csv(store, path)
+    assert report.problems == []
+    assert report.created == {"task": 5}
+    tasks = {t["title"]: t for t in store.tasks.list_items()}
+    assert tasks["Book venue"]["due_at"] == parse_seed_time("2026-03-02")       # 2 March, India time
+    assert tasks["Ping Arjun"]["due_at"] is None
+    assert tasks["Ping Arjun"]["notes"] == "call first\nOld due date (not exact, left out): fri"
+    assert len(report.warnings) == 2 and "'fri'" in report.warnings[0] and "'Jul 2026'" in report.warnings[1]
+
+
+def test_event_starting_in_a_daylight_saving_gap_moves_forward_and_keeps_its_length(store, tmp_path):
+    from datetime import UTC, datetime
+    write_json(tmp_path / "seed" / "calendar" / "events.json", [
+        {"id": "gap", "title": "Cutover rehearsal", "timezone": "America/New_York",
+         "start": "2026-03-08T02:30:00", "end": "2026-03-08T03:30:00"}])     # 02:00-03:00 is skipped
+    report = import_seed(store, tmp_path / "seed")
+    assert not [p for p in report.problems if "events.json" in p] and report.created["event"] == 1
+    event = store.events.list_items()[0]
+    assert event["start_at"] == datetime(2026, 3, 8, 7, 30, tzinfo=UTC)          # 03:30 New York (EDT)
+    assert event["end_at"] == datetime(2026, 3, 8, 8, 30, tzinfo=UTC)            # one hour, as planned
+    assert any("does not exist" in w for w in report.warnings)

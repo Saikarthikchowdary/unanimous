@@ -167,6 +167,8 @@ def cmd_seed_import(settings, old_todo: bool) -> int:
         print("already there:", report.already_there or "nothing")
         for problem in report.problems:
             print("  PROBLEM", problem)
+        for warning in report.warnings:
+            print("  NOTE   ", warning)
     return 1 if any(r.problems for r in reports) else 0
 
 

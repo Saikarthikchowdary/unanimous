@@ -48,6 +48,17 @@ def test_event_must_end_after_it_starts(store):
                              "end_at": datetime(2026, 3, 6, 10, tzinfo=IST)})
 
 
+def test_end_is_compared_in_real_time_not_on_the_wall_clock(store):
+    """02:30 -> 03:30 New York on 8 March 2026 reads as one hour, but 02:30 does not exist that
+    night: both are 07:30 UTC, so the event would last zero minutes."""
+    from zoneinfo import ZoneInfo
+    new_york = ZoneInfo("America/New_York")
+    with pytest.raises(DataValidationError, match="end after it starts"):
+        store.events.create({"title": "x", "start_at": datetime(2026, 3, 8, 2, 30, tzinfo=new_york),
+                             "end_at": datetime(2026, 3, 8, 3, 30, tzinfo=new_york),
+                             "timezone": "America/New_York"})
+
+
 def test_completing_and_reopening_a_task_sets_and_clears_completed_at(store):
     task = store.tasks.create({"title": "Send Beacon status"})
     done = store.tasks.update(task["id"], {"status": "done"})

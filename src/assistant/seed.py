@@ -27,6 +27,9 @@ from assistant.storage import NotFoundError, StorageError
 
 # The seed guide's reference frame: "today is early March 2026, time zone Asia/Kolkata".
 SEED_TIMEZONE = "Asia/Kolkata"
+# The guide gives no exact day; dates written without a year are placed nearest to this one (gap G44).
+SEED_REFERENCE_DAY = date(2026, 3, 2)
+UTC = ZoneInfo("UTC")
 
 # Key files and folders from the seed guide's folder structure. A trailing "/" means a folder.
 SEED_LAYOUT = [
@@ -178,7 +181,8 @@ ROLE_MAP = {
 class ImportReport:
     created: dict = field(default_factory=dict)
     already_there: dict = field(default_factory=dict)
-    problems: list = field(default_factory=list)
+    problems: list = field(default_factory=list)      # records skipped
+    warnings: list = field(default_factory=list)      # records imported, but something was adjusted or left out
 
     def count(self, bucket: str, kind: str) -> None:
         target = self.created if bucket == "created" else self.already_there
@@ -245,7 +249,7 @@ def task_values(record: dict, timezone: str) -> tuple[dict | None, str | None]:
     return values, None
 
 
-def event_values(record: dict, timezone: str) -> tuple[dict | None, str | None]:
+def event_values(record: dict, timezone: str, warnings: list | None = None) -> tuple[dict | None, str | None]:
     title = pick(record, "title", "summary", "name", "subject")
     if not title:
         return None, "no title field"
@@ -279,8 +283,20 @@ def event_values(record: dict, timezone: str) -> tuple[dict | None, str | None]:
         end = start + timedelta(days=1)
     elif end <= start and end_was_clock:
         end = end + timedelta(days=1)             # ends after midnight, e.g. a late-night flight
-    if end <= start:
+    if end <= start:                              # wall clocks: the end is written before the start
         return None, f"ends before it starts ({raw_start!r} -> {raw_end!r})"
+    if not _exists(start):
+        # e.g. 02:30 New York on the night clocks jump 02:00 -> 03:00. Like recurrence.py, the start
+        # moves forward by the jump (03:30), and the planned length is kept (gap G44).
+        planned = end.replace(tzinfo=None) - start.replace(tzinfo=None)
+        start = start.astimezone(UTC)
+        if end.astimezone(UTC) <= start:
+            end = start + planned
+        if warnings is not None:
+            warnings.append(f"the start {raw_start!r} does not exist in {zone} (clocks jump forward): "
+                            f"moved to {start.astimezone(ZoneInfo(str(zone))):%Y-%m-%d %H:%M}, length kept")
+    if end.astimezone(UTC) <= start.astimezone(UTC):
+        return None, f"ends before it starts in real time ({raw_start!r} -> {raw_end!r})"
     values = {"title": str(title), "start_at": start, "end_at": end, "timezone": str(zone)}
     location = pick(record, "location", "place", "where")
     if location:
@@ -305,6 +321,14 @@ def event_values(record: dict, timezone: str) -> tuple[dict | None, str | None]:
     except (RecurrenceError, ValueError) as exc:
         return None, str(exc)
     return values, None
+
+
+def _exists(moment: datetime) -> bool:
+    """False for a wall-clock time that never happens in its zone (skipped by a daylight-saving jump)."""
+    if moment.tzinfo is None:
+        return True
+    back = moment.astimezone(UTC).astimezone(moment.tzinfo)
+    return back.replace(tzinfo=None) == moment.replace(tzinfo=None)
 
 
 def _occurrence_name(value, series_start: datetime, zone: str) -> str | None:
@@ -406,10 +430,12 @@ def import_seed(store, seed_dir: Path, timezone: str = SEED_TIMEZONE) -> ImportR
 
     for index, record in enumerate(each(seed_dir / "calendar" / "events.json", ("events", "items"))):
         source = str(pick(record, "id", "event_id", "uid", default=index))
-        values, problem = event_values(record, timezone)
+        adjusted = []
+        values, problem = event_values(record, timezone, adjusted)
         if problem:
             report.problems.append(f"calendar/events.json record {source}: {problem} (keys: {_keys(record)})")
             continue
+        report.warnings += [f"calendar/events.json record {source}: {note}" for note in adjusted]
         _safe(report, f"calendar/events.json record {source}",
               lambda: _create_once(store.events, values, stable_id("event", source), report, "event"))
 
@@ -435,6 +461,85 @@ def import_seed(store, seed_dir: Path, timezone: str = SEED_TIMEZONE) -> ImportR
     return report
 
 
+DUE_FIELDS = ("due_at", "due", "due_date", "deadline", "duedate")
+_NUMERIC_DAY = re.compile(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})")
+_NAMED_DAY = re.compile(r"(?:(\d{1,2})[\s\-]*([a-z]{3,9})\.?|([a-z]{3,9})\.?[\s\-]*(\d{1,2}))(?:[\s,\-]+(\d{4}))?")
+
+
+def day_first_order(values) -> bool:
+    """Decide for a whole file whether 02/03/2026 means 2 March (day first) or February 3.
+    A value with a first number above 12 proves day-first; above 12 in the second, month-first.
+    With no proof either way: day-first, the usual order in India (the seed's locale)."""
+    day_first_seen = month_first_seen = False
+    for value in values:
+        found = _NUMERIC_DAY.fullmatch(str(value).strip())
+        if found:
+            day_first_seen |= int(found[1]) > 12
+            month_first_seen |= int(found[2]) > 12
+    return not (month_first_seen and not day_first_seen)
+
+
+def parse_loose_day(text: str, day_first: bool = True, reference: date = SEED_REFERENCE_DAY) -> date | None:
+    """A calendar day written by hand: 27/02/2026, 15-Mar, Mar 15, 15 March 2026, 2026-02-27.
+    Anything not exact ("fri", "Jul 2026", "soon") gives None: a wrong due date is worse than none."""
+    text = str(text).strip().lower()
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        pass
+    found = _NUMERIC_DAY.fullmatch(text)
+    if found:
+        first, second, year = int(found[1]), int(found[2]), int(found[3])
+        day, month = (first, second) if day_first else (second, first)
+        try:
+            return date(year, month, day)
+        except ValueError:
+            return None
+    found = _NAMED_DAY.fullmatch(text)
+    if not found:
+        return None
+    day, name = (found[1], found[2]) if found[1] else (found[4], found[3])
+    month = _MONTHS.get(name) or _MONTHS.get(name[:3])
+    if month is None:
+        return None
+    try:
+        if found[5]:
+            return date(int(found[5]), month, int(day))
+        # no year: the nearest such day to the reference date
+        candidates = [date(reference.year + shift, month, int(day)) for shift in (-1, 0, 1)]
+    except ValueError:
+        return None
+    return min(candidates, key=lambda d: abs(d - reference))
+
+
+_MONTHS = {name: number for number, name in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+_MONTHS.update({full: _MONTHS[full[:3]] for full in [
+    "january", "february", "march", "april", "june", "july", "august", "september", "october",
+    "november", "december"]})
+_MONTHS["sept"] = 9
+
+
+def _clean_old_due(row: dict, day_first: bool) -> str | None:
+    """Rewrite the row's due date as ISO, or drop it (keeping the text in the notes).
+    Returns a warning when the due date had to be left out."""
+    key = next((k for k in row if k.strip().lower() in DUE_FIELDS and str(row[k]).strip()), None)
+    if key is None:
+        return None
+    raw = str(row[key]).strip()
+    if parse_seed_time(raw) is not None:
+        return None
+    day = parse_loose_day(raw, day_first)
+    if day is not None:
+        row[key] = day.isoformat()
+        return None
+    del row[key]
+    notes_key = next((k for k in row if k.strip().lower() in ("notes", "details", "body")), "notes")
+    kept = f"Old due date (not exact, left out): {raw}"
+    row[notes_key] = f"{row[notes_key]}\n{kept}".strip() if row.get(notes_key) else kept
+    return f"due date {raw!r} is not an exact day: task imported without one, text kept in its notes"
+
+
 def import_old_todo_csv(store, csv_path: Path, timezone: str = SEED_TIMEZONE) -> ImportReport:
     """Import an export from an older to-do tool. Tasks whose title already exists are NOT
     imported again (duplicates across the two sources are reported, not doubled)."""
@@ -442,18 +547,23 @@ def import_old_todo_csv(store, csv_path: Path, timezone: str = SEED_TIMEZONE) ->
     existing = {normalise_title(t["title"]) for t in store.tasks.list_items(limit=100_000)}
     existing |= {normalise_title(t["title"]) for t in store.tasks.list_items(deleted=True, limit=100_000)}
     with open(csv_path, encoding="utf-8-sig", newline="") as file:
-        for index, row in enumerate(csv.DictReader(file), start=2):         # row 1 is the header
-            values, problem = task_values({k: v for k, v in row.items() if k}, timezone)
-            if problem:
-                report.problems.append(f"{Path(csv_path).name} line {index}: {problem} (columns: {sorted(row)})")
-                continue
-            key = normalise_title(values["title"])
-            if key in existing:
-                report.count("already_there", "task")
-                continue
-            existing.add(key)
-            _safe(report, f"{Path(csv_path).name} line {index}",
-                  lambda: _create_once(store.tasks, values, stable_id("todo-csv", key), report, "task"))
+        rows = [{k: v for k, v in row.items() if k} for row in csv.DictReader(file)]
+    day_first = day_first_order(v for row in rows for k, v in row.items() if k.strip().lower() in DUE_FIELDS)
+    for index, row in enumerate(rows, start=2):                              # row 1 is the header
+        warning = _clean_old_due(row, day_first)
+        if warning:
+            report.warnings.append(f"{Path(csv_path).name} line {index}: {warning}")
+        values, problem = task_values(row, timezone)
+        if problem:
+            report.problems.append(f"{Path(csv_path).name} line {index}: {problem} (columns: {sorted(row)})")
+            continue
+        key = normalise_title(values["title"])
+        if key in existing:
+            report.count("already_there", "task")
+            continue
+        existing.add(key)
+        _safe(report, f"{Path(csv_path).name} line {index}",
+              lambda: _create_once(store.tasks, values, stable_id("todo-csv", key), report, "task"))
     return report
 
 
