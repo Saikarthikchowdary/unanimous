@@ -1,5 +1,26 @@
 # M6 files to copy to laptop2 (54 files)
 
+## The easy way (no copying 54 files)
+
+In PowerShell, in the **project folder** (where `pyproject.toml` is):
+
+**Way 1: one line (needs Python to reach GitHub, like pip does).** Open
+[laptop2_m6_download.txt](https://raw.githubusercontent.com/Saikarthikchowdary/unanimous/main/scripts/laptop2_m6_download.txt),
+copy the one line, paste it, press Enter. It ends with `done 54`.
+
+**Way 2: one paste, no network.** Open
+[laptop2_m6_bundle.py](https://raw.githubusercontent.com/Saikarthikchowdary/unanimous/main/scripts/laptop2_m6_bundle.py),
+press Ctrl+A, Ctrl+C, and paste it into a new file `m6_bundle.py` in the project folder. Then:
+```powershell
+python m6_bundle.py
+```
+It writes all 54 files and ends with `ALL 54 M6 FILES OK`. Delete `m6_bundle.py` afterwards.
+
+Either way, then: `python -m pip install -r requirements.txt`, `python -m pip install -e .`,
+`python -m assistant knowledge download-models`.
+
+## The manual way (one file at a time)
+
 Open each link, select all (Ctrl+A), copy, and paste into the same path on laptop2.
 NEW = the file does not exist yet on laptop2; create it (and its folder).
 Then install the new packages and models (docs/m6-output-testing.md, step 0a) and run the check:
