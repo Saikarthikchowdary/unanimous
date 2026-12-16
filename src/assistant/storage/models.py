@@ -107,6 +107,9 @@ class Message(Base):
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    # M5 (migration 0005): for assistant replies - which assistant and model, the gateway requests
+    # behind it, what it changed (so "undo" and offline reading work), the prompt version.
+    data: Mapped[dict | None] = mapped_column(JSON)
 
 
 class Workflow(VersionedRecord, Base):
@@ -314,3 +317,145 @@ class TableVersion(Base):
     __tablename__ = "table_versions"
     name: Mapped[str] = mapped_column(String(50), primary_key=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+# ---------------- M5: LLM gateway, usage records, assistants (migration 0005) ----------------
+
+class LLMProvider(Base):
+    """A company or service that runs models. The key itself is NEVER stored: only the NAME of the
+    environment variable that holds it (e.g. ANTHROPIC_API_KEY)."""
+
+    __tablename__ = "llm_providers"
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)          # anthropic / langchain / fake
+    package: Mapped[str | None] = mapped_column(String(100))               # python package it needs
+    key_env: Mapped[str | None] = mapped_column(String(100))               # env variable with the key
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class LLMModel(Base):
+    """One model and its price, in US dollars per million tokens (kept as exact decimal text)."""
+
+    __tablename__ = "llm_models"
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)          # what the provider calls it
+    provider: Mapped[str] = mapped_column(ForeignKey("llm_providers.name"), nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    tier: Mapped[int] = mapped_column(Integer, nullable=False)              # 1 = smallest ... 5 = strongest
+    input_price: Mapped[str] = mapped_column(String(20), nullable=False)
+    output_price: Mapped[str] = mapped_column(String(20), nullable=False)
+    cache_read_price: Mapped[str] = mapped_column(String(20), nullable=False)
+    cache_write_price: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Some models cost more when the prompt is long: {"above_tokens", "input", "output", "cache_read", "cache_write"}
+    long_context: Mapped[dict | None] = mapped_column(JSON)
+    context_window: Mapped[int] = mapped_column(Integer, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    price_checked_on: Mapped[str | None] = mapped_column(String(10))        # when the price was last checked
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class LLMState(Base):
+    """Small choices the user makes: the default model, a model for one assistant."""
+
+    __tablename__ = "llm_state"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[dict | list | str | None] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class LLMRequest(Base):
+    """One request to the gateway: what went in, what came out, what it cost, and how it ended.
+    Every try behind it (retries, fallbacks, failures) is an LLMAttempt."""
+
+    __tablename__ = "llm_requests"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)          # running / ok / failed
+    purpose: Mapped[str] = mapped_column(String(30), nullable=False)         # chat / summary / ...
+    assistant: Mapped[str | None] = mapped_column(String(40), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    turn_id: Mapped[str | None] = mapped_column(String(32), index=True)      # one user message -> 1+ requests
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    requested_model: Mapped[str] = mapped_column(String(100), nullable=False)
+    model_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")   # why this model first
+    final_model: Mapped[str | None] = mapped_column(String(100))             # the model that answered
+    final_provider: Mapped[str | None] = mapped_column(String(40))
+    input: Mapped[dict] = mapped_column(JSON, nullable=False)                # messages and tools (secrets masked)
+    output: Mapped[dict | None] = mapped_column(JSON)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[str] = mapped_column(String(30), nullable=False, default="0")   # all attempts together
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_kind: Mapped[str | None] = mapped_column(String(30))
+    error: Mapped[str | None] = mapped_column(Text)
+    duration_ms: Mapped[float | None] = mapped_column(Float)
+    explanation: Mapped[dict | None] = mapped_column(JSON)                   # what the input was made of
+
+
+class LLMAttempt(Base):
+    """One try on one model. Failed and skipped tries are kept too: they cost time, sometimes money."""
+
+    __tablename__ = "llm_attempts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[str] = mapped_column(ForeignKey("llm_requests.id", ondelete="CASCADE"), nullable=False,
+                                            index=True)
+    n: Mapped[int] = mapped_column(Integer, nullable=False)                  # 1, 2, 3 ... within the request
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    provider: Mapped[str | None] = mapped_column(String(40))
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")    # why this try happened
+    status: Mapped[str] = mapped_column(String(20), nullable=False)          # ok / failed / skipped
+    error_kind: Mapped[str | None] = mapped_column(String(30))
+    error: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[str] = mapped_column(String(30), nullable=False, default="0")
+    prices: Mapped[dict | None] = mapped_column(JSON)                        # prices used (they may change later)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now, index=True)
+    duration_ms: Mapped[float | None] = mapped_column(Float)
+    waited_ms: Mapped[float | None] = mapped_column(Float)                   # pause before this try
+
+
+class MessageFeedback(Base):
+    """A thumbs up or down on one assistant reply, with an optional reason."""
+
+    __tablename__ = "message_feedback"
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    rating: Mapped[str] = mapped_column(String(10), nullable=False)          # up / down
+    comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class ConversationSummary(Base):
+    """The short version of the older part of a long conversation (made once, reused every turn)."""
+
+    __tablename__ = "conversation_summaries"
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"),
+                                                 primary_key=True)
+    upto_message_id: Mapped[str] = mapped_column(String(32), nullable=False)     # last message it covers
+    messages_covered: Mapped[int] = mapped_column(Integer, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str | None] = mapped_column(String(100))
+    request_id: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class PromptVersion(Base):
+    """Every wording an assistant has worked from, so two wordings can be compared later."""
+
+    __tablename__ = "prompt_versions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    assistant: Mapped[str] = mapped_column(String(40), nullable=False)
+    version: Mapped[str] = mapped_column(String(20), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    first_used_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+    __table_args__ = (Index("ux_prompt_versions", "assistant", "version", unique=True),)

@@ -415,7 +415,7 @@ class ConversationRepository(Repository):
     text_fields = {"title"}
     title_field = "title"
 
-    def add_message(self, conversation_id: str, role: str, content: str) -> dict:
+    def add_message(self, conversation_id: str, role: str, content: str, data: dict | None = None) -> dict:
         if role not in {"user", "assistant", "system", "tool"}:
             raise DataValidationError(f"message: unknown role {role!r}")
         if not isinstance(content, str) or not content.strip():
@@ -431,7 +431,7 @@ class ConversationRepository(Repository):
                 if last is not None and created_at <= last:
                     created_at = last + timedelta(microseconds=1)
                 message = Message(conversation_id=conversation_id, role=role, content=clean_text(content),
-                                  created_at=created_at)
+                                  created_at=created_at, data=data)
                 session.add(message)
                 session.flush()
                 search.index_record(session, "message", message.id, "", message.content)

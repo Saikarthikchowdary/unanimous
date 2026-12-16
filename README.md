@@ -122,12 +122,47 @@ Rules and reasons: `docs/m3-design.md`.
 
 Rules and reasons: `docs/m4-design.md`.
 
+## Assistants and language models (M5)
+
+Put your key in `.env` (`ANTHROPIC_API_KEY=...`); nothing else is needed. Every model call goes
+through one gateway that retries, falls back to other models, and records every try with its cost.
+
+```powershell
+assistant llm models                         # models, prices (US$ per million tokens), usable or not, * = default
+assistant llm default claude-sonnet-5-5      # change the default (checked; --confirm for a stronger/dearer one)
+assistant chat calendar "move my standup to 3pm"     # talk to an assistant: general, personal, calendar, tasks
+assistant history                            # read conversations: no model, works offline
+assistant llm usage --by day                 # where the money went;  --explain: the costliest turns and why
+```
+
+* **API:** `POST /api/v2/assistants/{name}/chat {"message", "conversation_id"}` (or `.../chat/stream`
+  for Server-Sent Events, or the WebSocket source `"chat"`). The reply says which model answered and
+  why, what it changed, and what it cost. `GET /api/v2/conversations/{id}` reads it back offline.
+* **Models:** `GET /api/v2/llm/providers` and `/llm/models`; add or re-price with `POST`/`PATCH`;
+  `PUT /api/v2/llm/default-model {"model", "confirm"}`. An unavailable model is refused; a stronger or
+  dearer one answers 409 until you send `confirm: true`. One assistant can have its own model:
+  `PUT /api/v2/assistants/{name}/model`.
+* **When things fail:** retries, waits, which failures fall back, and the fallback order are the
+  `llm_*` settings in `config.toml` (live; see `config.example.toml`). When every option is used up
+  the answer is 503 `llm_unavailable` listing every try.
+* **Cost:** `GET /api/v2/llm/usage?group_by=model|assistant|day|prompt_version`,
+  `GET /api/v2/llm/usage/explain`, and `GET /api/v2/llm/requests/{id}` (input, output, each try).
+* **Memory and rules:** tell an assistant "I prefer short answers" or "never schedule anything on
+  Fridays"; see them at `GET /api/v2/memories`. Scheduling rules are enforced by the calendar itself.
+* **Prompts:** `GET /api/v2/assistants/prompts` compares prompt versions on thumbs up/down
+  (`POST /api/v2/messages/{id}/feedback`) and cost. A file in `data/prompts/<name>.md` replaces a
+  built-in prompt.
+* **Keys** are never stored, logged or returned: providers only say `key_present`.
+
+Rules and reasons: `docs/m5-design.md`.
+
 ## Demonstrations
 
 ```powershell
 python scripts/demo_m2.py     # Marcus's year: upgrade, history/restore, search, merge/conflict, delete, retention
 python scripts/demo_m3.py     # Aisha: token, retries, weekly meeting + clock change, clash, stale tab, folders, hooks, v1
 python scripts/demo_m4.py     # Lena: stopped answer, flaky upload, disguised file, cancelled import, weekend away
+python scripts/demo_m5.py     # Diego: preferences, "the report", never Fridays, flaky provider, no credit, train, costs
 python scripts/process_vs_thread.py   # why heavy pure-Python steps belong in another process
 ```
 Demos use a temporary folder and never touch your `data/`.
@@ -156,6 +191,8 @@ data/
 ```powershell
 python -m pytest  # no network, no API key, never touches data/ or your config
 ```
+M5 tests use scripted models (`assistant/llm/fake.py`): no live model is ever called, even when a
+key is in `.env` (tests read keys from an empty file).
 Use `python -m pytest` rather than plain `pytest`: it always runs the pytest inside this
 project's venv, even if another Python on the machine has its own pytest on the PATH.
 
@@ -180,11 +217,15 @@ src/assistant/   settings.py, logging_setup.py, observability.py, redact.py, dom
                  M4: clock.py, progress.py (live feed), cache.py, filecheck.py (upload content check)
   storage/       db.py, models.py, repository.py, search.py, retention.py, migrate.py, migrations/,
                  idempotency.py, hooklog.py; M4: jobs.py (queue), schedules.py (+ notifications), uploads.py
+                 M5: llm.py (catalog, usage records, feedback, summaries, prompt versions)
   jobs/          M4: kinds.py, handlers.py, worker.py (work limiter), scheduler.py, system.py, context.py
-  services/      tasks.py, calendar.py, notes.py, files.py, records.py, container.py, errors.py
+  services/      tasks.py, calendar.py, notes.py, files.py, records.py, container.py, errors.py; M5: memories.py
                  M4: schedules.py (reminders, briefing), briefing.py, uploads.py
   api/           FastAPI app: __init__.py (create_app), routes/, schemas.py, errors.py, security.py, versions.py
-                 M4: streams.py (SSE, WebSocket), routes/background.py
+                 M4: streams.py (SSE, WebSocket), routes/background.py; M5: routes/llm.py
+  llm/           M5: gateway.py (retries, fallback, records), catalog.py, providers.py, errors.py, pricing.py,
+                 keys.py, chat_model.py (LangChain model -> gateway), usage.py, fake.py (scripted models)
+  assistants/    M5: service.py (one turn), tools.py, context.py (shortening), rules.py, prompts.py, prompts/*.md
 scripts/         demonstration scripts
 tests/           pytest tests (+ fixtures/, seed/ = real seed data tests)
 docs/            per-milestone plan and design notes, gap log

@@ -17,6 +17,7 @@ from assistant.progress import ProgressHub
 from assistant.services.briefing import BriefingService
 from assistant.services.calendar import CalendarService
 from assistant.services.files import FileService
+from assistant.services.memories import MemoryService
 from assistant.services.notes import NoteService
 from assistant.services.schedules import ScheduleService
 from assistant.services.tasks import TaskService
@@ -41,6 +42,12 @@ class Services:
     schedules: ScheduleService = None
     briefing: BriefingService = None
     uploads: UploadService = None
+    # ---- M5 ----
+    memories: MemoryService = None
+    llm_registry: object = None          # providers -> LangChain chat models (tests register fakes here)
+    catalog: object = None               # models, prices, the default model, switch checks
+    gateway: object = None               # the ONE way to call a model
+    assistants: object = None            # general, personal, calendar, tasks
 
     def search(self, text: str, kinds=None, limit: int = 20) -> list[dict]:
         return self.store.search(text, kinds=kinds, limit=limit)
@@ -52,11 +59,12 @@ class Services:
 
 
 def build_services(settings: Settings, store, background_hooks: bool = True, *, clock=None,
-                   settings_provider=None, uploads_dir: Path | None = None) -> Services:
+                   settings_provider=None, uploads_dir: Path | None = None, llm_sleep=None) -> Services:
     """background_hooks=True: hook deliveries go through the job queue (retried; `assistant serve`).
     False: delivered at once, in order (tests, demos).
     settings_provider: a function giving the CURRENT settings (live settings); default: these settings.
-    clock: where 'now' comes from (tests pass a FakeClock to travel through a weekend)."""
+    clock: where 'now' comes from (tests pass a FakeClock to travel through a weekend).
+    llm_sleep: how the gateway waits between retries (tests pass a fake: no real waiting)."""
     settings_provider = settings_provider or (lambda: settings)
     clock = clock or SystemClock()
     hub = ProgressHub()
@@ -85,5 +93,24 @@ def build_services(settings: Settings, store, background_hooks: bool = True, *, 
                               uploads_dir or Path(settings.data_dir) / "uploads"),
     )
     jobs.services = services
+    _add_llm(services, settings, settings_provider, llm_sleep)
     jobs.add_dead_listener(dead_job_listener(services))
     return services
+
+
+def _add_llm(services: Services, settings: Settings, settings_provider, llm_sleep) -> None:
+    """M5: the gateway and the assistants (imported here: LangChain loads only when services are built)."""
+    import time
+
+    from assistant.assistants.service import AssistantService
+    from assistant.llm.catalog import Catalog
+    from assistant.llm.gateway import Gateway
+    from assistant.llm.providers import ProviderRegistry
+
+    services.memories = MemoryService(services.store)
+    services.llm_registry = ProviderRegistry()
+    services.catalog = Catalog(services.store, services.llm_registry, settings_provider)
+    services.gateway = Gateway(services.store, services.catalog, services.llm_registry, settings_provider,
+                               sleep=llm_sleep or time.sleep)
+    services.assistants = AssistantService(services, services.gateway, services.catalog, settings_provider,
+                                           prompt_dir=Path(settings.data_dir) / "prompts")

@@ -10,6 +10,7 @@ from assistant.storage.errors import ConflictError, DataValidationError, NotFoun
 from assistant.storage.hooklog import HookLog
 from assistant.storage.idempotency import IdempotencyStore
 from assistant.storage.jobs import JobStore
+from assistant.storage.llm import LLMStore
 from assistant.storage.models import COUNTED_TABLES, TableVersion
 from assistant.storage.repository import (
     ConversationRepository, EventRepository, MemoryRepository, NoteRepository, ProjectRepository,
@@ -42,6 +43,7 @@ class DataStore:
         self.schedules = ScheduleStore(db)            # M4: reminders, daily briefing, maintenance
         self.notifications = NotificationStore(db)    # M4: what the user should see
         self.uploads = UploadStore(db)                # M4: files arriving in pieces
+        self.llm = LLMStore(db)                       # M5: models, prices, usage records, feedback
 
     def fingerprint(self, *tables: str) -> tuple:
         """Changes whenever anything in these tables changes (M4 caching): each table's change

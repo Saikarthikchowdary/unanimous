@@ -51,10 +51,14 @@ def seed_dir() -> Path:
 
 
 @pytest.fixture(autouse=True)
-def clean_environment(monkeypatch):
-    """Tests never see the real API key or ASSISTANT_* variables of this machine."""
+def clean_environment(monkeypatch, tmp_path):
+    """Tests never see the real API key or ASSISTANT_* variables of this machine - nor the project's
+    real .env file (M5 reads model keys from it): keys are read from an empty file instead."""
     for env_name in ENV_NAMES.values():
         monkeypatch.delenv(env_name, raising=False)
+    from assistant.llm import keys
+
+    monkeypatch.setattr(keys, "_env_file", tmp_path / "no-such.env")
 
 
 @pytest.fixture(autouse=True)
@@ -96,13 +100,14 @@ def make_api(tmp_path, store):
 
     made = []
 
-    def make(*, clock=None, background_hooks=False, **overrides):
+    def make(*, clock=None, background_hooks=False, llm_sleep=None, **overrides):
         workspace = tmp_path / "files" / "workspace"
         workspace.mkdir(parents=True, exist_ok=True)
         values = {"data_dir": tmp_path / "data", "workspaces": {"work": workspace}, **overrides}
         holder = {"settings": Settings(**values)}
         services = build_services(holder["settings"], store, background_hooks=background_hooks, clock=clock,
-                                  settings_provider=lambda: holder["settings"])
+                                  settings_provider=lambda: holder["settings"],
+                                  llm_sleep=llm_sleep or (lambda seconds: None))
         app = create_app(services, lambda: holder["settings"], API_TOKEN)
         client = TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {API_TOKEN}"})
         api = SimpleNamespace(client=client, services=services, holder=holder, workspace=workspace,
@@ -128,3 +133,32 @@ def close_log_handlers():
     for handler in list(logger.handlers):
         logger.removeHandler(handler)
         handler.close()
+
+
+@pytest.fixture
+def make_llm(make_api):
+    """M5: the API with scripted models only (no live model, no waiting between retries).
+    make_llm(clock=..., **settings) -> api with .script (add steps per model), .sleeps (every wait the
+    gateway asked for) and .settings(**changes) (change live settings). Models: fake-big (default),
+    fake-mid (same provider "fakeco"), fake-small (provider "otherco"); fallback order fake-mid, fake-small."""
+    from assistant.llm.fake import FAKE_FALLBACK_ORDER, Script, install
+
+    def make(**overrides):
+        sleeps = []
+        api = make_api(llm_sleep=sleeps.append, **{"llm_fallback_order": FAKE_FALLBACK_ORDER, **overrides})
+        script = Script()
+        install(api.services, script)
+        api.script, api.sleeps = script, sleeps
+
+        def change(**values):
+            api.holder["settings"] = api.holder["settings"].model_copy(update=values)
+
+        api.settings = change
+        return api
+
+    return make
+
+
+@pytest.fixture
+def llm(make_llm):
+    return make_llm()

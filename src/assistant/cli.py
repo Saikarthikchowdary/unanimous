@@ -8,6 +8,11 @@
     assistant search TEXT                full-text search over notes, tasks and messages
     assistant seed check                 is seed_dir pointing at a complete seed folder?
     assistant seed import [--old-todo]   load seed notes, tasks, events, conversations (safe to repeat)
+    assistant llm models                 models, prices (US$ per million tokens), whether each can be used
+    assistant llm default [MODEL] [--confirm]   show or change the default model (checked first)
+    assistant llm usage [--by day] [--since 2026-03-01] [--explain]   where the money went
+    assistant chat ASSISTANT TEXT [--conversation ID] [--model M]  talk to an assistant (calls the model)
+    assistant history [CONVERSATION_ID]  read conversations - no model, works offline
     assistant token                      print a new random API token to put in .env
     assistant serve                      start the local API on 127.0.0.1 (docs at /docs), with the
                                          background workers and the scheduler (M4)
@@ -63,6 +68,24 @@ def build_parser() -> argparse.ArgumentParser:
     seed = commands.add_parser("seed", help="seed (sample) data")
     seed.add_argument("action", choices=["check", "import"])
     seed.add_argument("--old-todo", action="store_true", help="also import tasks/old-todo-export.csv")
+
+    llm = commands.add_parser("llm", help="models, the default model, usage and cost")
+    llm.add_argument("action", choices=["models", "default", "usage"])
+    llm.add_argument("model", nargs="?", help="for 'default': the new default model")
+    llm.add_argument("--confirm", action="store_true", help="go ahead although the model is stronger or dearer")
+    llm.add_argument("--by", default="model", help="usage: model, provider, assistant, purpose, day, prompt_version")
+    llm.add_argument("--since", help="usage: first day, e.g. 2026-03-01")
+    llm.add_argument("--explain", action="store_true", help="usage: the costliest turns and why")
+
+    chat = commands.add_parser("chat", help="send one message to an assistant (calls the model)")
+    chat.add_argument("assistant", choices=["general", "personal", "calendar", "tasks"])
+    chat.add_argument("text", nargs="+")
+    chat.add_argument("--conversation", help="continue this conversation")
+    chat.add_argument("--model", help="use this model for this message")
+    chat.add_argument("--confirm", action="store_true")
+
+    history = commands.add_parser("history", help="read conversations (offline)")
+    history.add_argument("conversation", nargs="?")
 
     commands.add_parser("token", help="print a new random API token for .env")
     commands.add_parser("serve", help="start the local API (127.0.0.1 only)")
@@ -190,6 +213,114 @@ def cmd_seed(settings, action: str = "check", old_todo: bool = False) -> int:
     return 0 if not report["missing"] else 1
 
 
+def _llm_services(settings):
+    from assistant.services.container import build_services
+    from assistant.settings import get_settings
+
+    store = open_data(settings)
+    return store, build_services(settings, store, background_hooks=False, settings_provider=get_settings)
+
+
+def cmd_llm(settings, args) -> int:
+    from datetime import date, datetime, time
+    from zoneinfo import ZoneInfo
+
+    from assistant.llm import usage as usage_report
+    from assistant.services.errors import ServiceError
+
+    store, services = _llm_services(settings)
+    try:
+        catalog = services.catalog
+        if args.action == "models":
+            default = catalog.default_model()
+            for model in catalog.models():
+                mark = "*" if model["id"] == default else " "
+                state = "ok" if model["available"] else model["problem"]
+                print(f"{mark} {model['id']:<22} {model['provider']:<10} tier {model['tier']}  "
+                      f"in ${model['input_price']:<6} out ${model['output_price']:<6} per M  {state}")
+            print("* = default model.  Fallback order:", ", ".join(catalog.fallback_order(default)) or "none")
+            return 0
+        if args.action == "default":
+            if not args.model:
+                print(catalog.default_model())
+                return 0
+            try:
+                result = catalog.set_default(args.model, args.confirm)
+            except ServiceError as exc:
+                print(exc.message, file=sys.stderr)
+                return 1
+            print(f"default model: {result['previous']} -> {result['default_model']}")
+            for warning in result["warnings"]:
+                print("  confirmed:", warning["message"])
+            return 0
+        zone = ZoneInfo(settings.timezone)
+        since = datetime.combine(date.fromisoformat(args.since), time(0), zone) if args.since else None
+        if args.explain:
+            report = usage_report.explain(store, since, usable=lambda m: catalog.problem(m)[0] is None)
+            print(f"total ${report['total_cost_usd']} over {report['turns']} turn(s), "
+                  f"${report['average_turn_cost_usd']} per turn on average")
+            for row in report["costliest"]:
+                print(f"\n${row['cost_usd']}  {row['assistant'] or '-'}  {row['started_at']:%Y-%m-%d %H:%M}  "
+                      f"({row['model_calls']} model call(s), {row['input_tokens']} in / {row['output_tokens']} out)")
+                for reason in row["why"]:
+                    print("   -", reason)
+            return 0
+        report = store.llm.usage(since, None, args.by, zone)
+        print(f"total ${report['total_cost_usd']}: {report['requests']} request(s), {report['attempts']} tr(ies), "
+              f"{report['failed_attempts']} failed; tokens {report['input_tokens']} in / {report['output_tokens']} out")
+        for row in report["groups"]:
+            print(f"  {str(row[args.by]):<24} ${row['cost_usd']:<12} {row['requests']} request(s), "
+                  f"{row['failed_attempts']} failed tr(ies)")
+        return 0
+    finally:
+        services.close()
+        store.close()
+
+
+def cmd_chat(settings, args) -> int:
+    from assistant.services.errors import ServiceError
+
+    store, services = _llm_services(settings)
+    try:
+        result = services.assistants.chat(args.assistant, " ".join(args.text), args.conversation,
+                                          model=args.model, confirm_model=args.confirm,
+                                          on_chunk=lambda text: print(text, end="", flush=True))
+        print()
+        print(f"[{result['model']}{' (fallback)' if result['fallback_used'] else ''}, ${result['cost_usd']}, "
+              f"conversation {result['conversation_id']}]", file=sys.stderr)
+        return 0
+    except ServiceError as exc:
+        print(f"\n{exc.message}", file=sys.stderr)
+        for attempt in exc.details.get("tried", []):
+            print(f"  try {attempt['n']}: {attempt['model']} - {attempt['status']} {attempt['error_kind'] or ''}",
+                  file=sys.stderr)
+        return 1
+    finally:
+        services.close()
+        store.close()
+
+
+def cmd_history(settings, conversation_id: str | None) -> int:
+    """Reads only the local database: works with no network at all."""
+    store = open_data(settings)
+    try:
+        if conversation_id is None:
+            for item in sorted(store.conversations.list_items(limit=50), key=lambda c: c["last_activity_at"],
+                               reverse=True):
+                print(f"{item['id']}  {item['last_activity_at']:%Y-%m-%d %H:%M}  {item['title']}")
+            return 0
+        for message in store.conversations.messages(conversation_id):
+            data = message.get("data") or {}
+            print(f"[{message['created_at']:%Y-%m-%d %H:%M}] {message['role']}: {message['content']}")
+            for action in data.get("actions") or []:
+                print(f"    done: {action['summary']}")
+            if data.get("model"):
+                print(f"    ({data['assistant']}, {data['model']}, ${data['cost_usd']})")
+        return 0
+    finally:
+        store.close()
+
+
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -216,6 +347,7 @@ def cmd_serve(settings) -> int:
     from assistant.settings import get_settings
 
     store = open_data(settings)
+    interrupted = store.llm.mark_interrupted()          # M5: model requests cut off by the last stop
     services = build_services(settings, store, settings_provider=get_settings)
     app = create_app(services, get_settings, settings.api_token.get_secret_value())
     services.schedules.ensure_maintenance()             # nightly clean-up (retention, expired uploads)
@@ -228,6 +360,10 @@ def cmd_serve(settings) -> int:
     counts = store.jobs.counts(services.clock.now())
     print(f"Background work: {settings.job_workers} worker(s); {counts['queued']} job(s) waiting, "
           f"{counts['dead']} failing (GET /api/v2/activity)")
+    default = services.catalog.default_model()
+    problem = services.catalog.problem(default)[1]
+    print(f"Default model: {default}" + (f" - NOT USABLE NOW: {problem}" if problem else "")
+          + (f"; {interrupted} model request(s) were cut off by the last stop" if interrupted else ""))
     try:
         uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False,
                     server_header=False)
@@ -261,4 +397,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_seed(settings, args.action, args.old_todo)
         if args.command == "serve":
             return cmd_serve(settings)
+        if args.command == "llm":
+            return cmd_llm(settings, args)
+        if args.command == "chat":
+            return cmd_chat(settings, args)
+        if args.command == "history":
+            return cmd_history(settings, args.conversation)
         return cmd_search(settings, args.text)

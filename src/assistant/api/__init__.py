@@ -20,6 +20,7 @@ from assistant import observability
 from assistant.api import errors, versions
 from assistant.api.docs_page import DOCS_CSP, DOCS_HTML
 from assistant.api.routes.background import build_background_router
+from assistant.api.routes.llm import build_llm_router
 from assistant.api.routes.v import build_router
 from assistant.api.security import BodySizeLimit, RateLimiter, host_is_local, raise_if_rate_limited
 from assistant.api.streams import install_websocket
@@ -36,6 +37,9 @@ API_DESCRIPTION = """Local API of the desktop assistant. Runs only on this compu
 * **Errors:** always `{"error": {"code", "message", "details", "request_id"}}`.
 * **Live updates (M4):** `GET /api/v2/activity` for the picture now, then `GET /api/v2/feed`
   (Server-Sent Events) or the WebSocket `/api/v2/ws` for everything that changes.
+* **Assistants (M5):** `POST /api/v2/assistants/{name}/chat` (general, personal, calendar, tasks).
+  Every model call goes through one gateway; see `/api/v2/llm/*` for models, prices and usage.
+  API keys are never shown: providers only say whether a key is set.
 """
 
 
@@ -45,7 +49,7 @@ def create_app(services: Services, settings_provider, api_token: str) -> FastAPI
     if not api_token or len(api_token) < 16:
         raise ValueError("the API token must be at least 16 characters")
 
-    app = FastAPI(title="Local Assistant API", version="4.0.0", description=API_DESCRIPTION,
+    app = FastAPI(title="Local Assistant API", version="5.0.0", description=API_DESCRIPTION,
                   docs_url=None, redoc_url=None)          # our own /docs: nothing from the internet
     app.state.services = services
     app.state.settings_provider = settings_provider
@@ -56,6 +60,7 @@ def create_app(services: Services, settings_provider, api_token: str) -> FastAPI
     app.include_router(build_router(1), prefix="/api/v1", include_in_schema=False)
     app.include_router(build_router(2), prefix="/api/v2")
     app.include_router(build_background_router(), prefix="/api/v2")      # M4: v2 only
+    app.include_router(build_llm_router(), prefix="/api/v2")             # M5: v2 only
     install_websocket(app)
     app.add_middleware(BodySizeLimit, limit_bytes=lambda: settings_provider().max_request_kb * 1024)
 

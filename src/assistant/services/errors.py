@@ -33,3 +33,29 @@ class PreconditionFailed(ServiceError):
 class PreconditionRequired(ServiceError):
     """A change to an existing thing must say which version the caller saw."""
     code = "precondition_required"
+
+
+# ---- M5: models and the LLM gateway ----
+
+class ModelUnavailable(InvalidInput):
+    """The model asked for cannot be used: unknown, switched off, its provider off, not installed, no key."""
+    code = "model_unavailable"
+
+
+class ConfirmationRequired(Conflict):
+    """The change is allowed but notable (a stronger or dearer model): send it again with confirm=true."""
+    code = "confirmation_required"
+
+
+class InUse(Conflict):
+    code = "in_use"
+
+
+class LLMUnavailable(ServiceError):
+    """Every retry and fallback was used up. details["tried"] lists every attempt."""
+    code = "llm_unavailable"
+
+
+class LLMRequestRejected(ServiceError):
+    """The provider refused the request itself; trying again or elsewhere would not help."""
+    code = "llm_request_rejected"

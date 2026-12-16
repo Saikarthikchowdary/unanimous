@@ -28,6 +28,13 @@ HOOK_EVENTS = {
 }
 _NAME_PATTERN = r"^[A-Za-z0-9_-]{1,40}$"
 
+# M5: kinds of model-call failure (assistant/llm/errors.py says which error is which kind).
+LLM_FAILURE_KINDS = {
+    "timeout", "rate_limit", "overloaded", "server_error", "connection", "bad_response",   # often pass
+    "credit", "auth", "no_key",                         # this provider cannot be used at all right now
+    "model_not_found", "refusal", "bad_request", "unknown",
+}
+
 
 class HookConfig(BaseModel):
     """One local script to tell about changes. Example in config.toml:
@@ -80,8 +87,40 @@ class Settings(BaseModel):
     scheduler_tick_seconds: int = Field(default=5, ge=1, le=60)
     max_upload_mb: int = Field(default=200, ge=1, le=10_240)
     upload_expiry_hours: int = Field(default=24, ge=1, le=720)     # unfinished uploads are removed after this
+    # --- M5: LLM gateway (see docs/m5-design.md) ---
+    llm_max_retries: int = Field(default=2, ge=0, le=10)                 # extra tries on the SAME model
+    llm_retry_wait_seconds: float = Field(default=2.0, ge=0, le=600)     # first wait; doubles each retry
+    llm_retry_max_wait_seconds: float = Field(default=30.0, ge=0, le=3600)
+    llm_timeout_seconds: float = Field(default=60.0, ge=1, le=900)        # one call, or the gap between streamed pieces
+    llm_retry_on: list[str] = ["timeout", "rate_limit", "overloaded", "server_error", "connection", "bad_response"]
+    llm_fallback_on: list[str] = ["timeout", "rate_limit", "overloaded", "server_error", "connection",
+                                  "bad_response", "credit", "auth", "no_key", "model_not_found", "refusal",
+                                  "unknown"]
+    llm_fallback_order: list[str] = ["claude-sonnet-5-5", "claude-haiku-5-5"]   # tried in this order
+    llm_max_output_tokens: int = Field(default=16000, ge=256, le=128_000)
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None   # None: the model's own default
+    llm_max_concurrent: int = Field(default=4, ge=1, le=32)               # model calls at once (work limiter)
+    llm_context_tokens: int = Field(default=8000, ge=500, le=500_000)     # conversation history sent, at most
+    llm_summary_model: str = "claude-haiku-5-5"                           # shortens long conversations
+    llm_warn_price_ratio: float = Field(default=1.5, ge=1.0, le=100.0)    # "notably more expensive"
     api_token: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
+
+    @field_validator("llm_retry_on", "llm_fallback_on")
+    @classmethod
+    def _known_failure_kinds(cls, values: list[str]) -> list[str]:
+        unknown = [v for v in values if v not in LLM_FAILURE_KINDS]
+        if unknown:
+            raise ValueError(f"unknown failure kind(s) {unknown}; known: {sorted(LLM_FAILURE_KINDS)}")
+        return values
+
+    @field_validator("llm_fallback_order")
+    @classmethod
+    def _model_names(cls, values: list[str]) -> list[str]:
+        for value in values:
+            if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,100}", value):
+                raise ValueError(f"not a model id: {value!r}")
+        return values
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -124,7 +163,11 @@ class Settings(BaseModel):
 
 LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days", "rate_limit_per_minute", "max_request_kb",
                  "job_workers", "job_max_attempts", "job_retry_base_seconds", "job_retry_max_seconds",
-                 "max_upload_mb", "upload_expiry_hours"}
+                 "max_upload_mb", "upload_expiry_hours",
+                 # M5: every LLM setting applies to the next model call
+                 "llm_max_retries", "llm_retry_wait_seconds", "llm_retry_max_wait_seconds", "llm_timeout_seconds",
+                 "llm_retry_on", "llm_fallback_on", "llm_fallback_order", "llm_max_output_tokens", "llm_effort",
+                 "llm_max_concurrent", "llm_context_tokens", "llm_summary_model", "llm_warn_price_ratio"}
 SECRET_SETTINGS = {"api_token", "anthropic_api_key"}
 
 ENV_NAMES = {name: f"ASSISTANT_{name.upper()}" for name in Settings.model_fields}

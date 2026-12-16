@@ -1,8 +1,8 @@
 """Sending output bit by bit, and the one live feed - over Server-Sent Events and a WebSocket.
 
 Two kinds of stream:
-* ANSWER streams: a long answer sent piece by piece (M4: the briefing, word by word; M5 plugs the
-  LLM in as another source). The client can stop it: close the connection (SSE, WebSocket) or send
+* ANSWER streams: a long answer sent piece by piece (M4: the briefing, word by word; M5: "chat",
+  an assistant's answer as the model writes it). The client can stop it: close the connection (SSE, WebSocket) or send
   {"type": "stop"} (WebSocket). Then the producer is really stopped - not just ignored - and
   stream.finished is recorded with reason "stopped" and how many pieces were sent.
 * The FEED (assistant/progress.py): numbered messages about everything going on.
@@ -18,6 +18,9 @@ WebSocket /api/v2/ws (one connection for everything; browsers cannot send header
     <- {"type": "feed", "message": {"seq": 42, "topic": "job", "type": "progress", ...}}
     -> {"type": "stream", "id": "s1", "source": "briefing", "params": {"pace_ms": 40}}
     <- {"type": "chunk", "id": "s1", "n": 1, "text": "Briefing "} ...
+    -> {"type": "stream", "id": "c1", "source": "chat",
+        "params": {"assistant": "calendar", "message": "move my 3pm", "conversation_id": "..."}}
+    <- {"type": "chunk", "id": "c1", ...} ... {"type": "done", "id": "c1", "chunks": 9, "result": {...}}
     -> {"type": "stop", "id": "s1"}
     <- {"type": "stopped", "id": "s1", "chunks": 12}
 Safety: the Host must be local; an Origin header, if present, must be a local page (a website open
@@ -29,6 +32,7 @@ import asyncio
 import hmac
 import json
 import logging
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -38,6 +42,7 @@ from starlette.concurrency import run_in_threadpool
 from assistant import observability
 from assistant.api.security import host_is_local
 from assistant.progress import RESYNC
+from assistant.services.errors import ServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +75,47 @@ async def briefing_source(services, params: dict):
         observability.record("stream.producer_closed", source="briefing", produced=produced)
 
 
-SOURCES = {"briefing": briefing_source}
+async def chat_source(services, params: dict):
+    """M5: an assistant's answer, piece by piece as the model writes it. The turn runs in a worker
+    thread (model calls are slow and blocking); closing the stream sets `cancel`, which the gateway
+    checks between pieces - so the model call is really stopped, not just ignored. The finished
+    turn (message id, cost, model, actions) is left in params["_result"] for the "done" message."""
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    cancel = threading.Event()
+
+    def push(item) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, item)
+
+    def work() -> None:
+        try:
+            result = services.assistants.chat(
+                params.get("assistant", "general"), params.get("message", ""), params.get("conversation_id"),
+                model=params.get("model"), confirm_model=bool(params.get("confirm_model")),
+                on_chunk=lambda text: push(("chunk", text)), cancel=cancel)
+            push(("done", result))
+        except Exception as exc:                                  # noqa: BLE001 - re-raised below
+            push(("error", exc))
+
+    loop.run_in_executor(None, work)
+    produced = 0
+    try:
+        while True:
+            kind, value = await queue.get()
+            if kind == "chunk":
+                produced += 1
+                yield value
+            elif kind == "done":
+                params["_result"] = value
+                return
+            else:
+                raise value
+    finally:
+        cancel.set()                    # stopped or finished: the gateway stops at its next piece
+        observability.record("stream.producer_closed", source="chat", produced=produced)
+
+
+SOURCES = {"briefing": briefing_source, "chat": chat_source}
 
 
 # ---------------- Server-Sent Events ----------------
@@ -93,7 +138,9 @@ async def answer_events(request, services, source: str, params: dict):
             yield sse("chunk", {"n": chunks, "text": text})
         else:
             finished = True
-            yield sse("done", {"chunks": chunks})
+            yield sse("done", {"chunks": chunks, **({"result": params["_result"]} if "_result" in params else {})})
+    except ServiceError as exc:                  # e.g. no model could answer: say so in the stream
+        yield sse("error", {"code": exc.code, "message": exc.message, "details": exc.details})
     finally:
         await _close(producer)
         observability.record("stream.finished", duration_ms=(time.perf_counter() - started) * 1000, stream=source,
@@ -227,12 +274,14 @@ class _Socket:
                 self.chunks[stream_id] += 1
                 await self.send({"type": "chunk", "id": stream_id, "n": self.chunks[stream_id], "text": text})
             reason = "completed"
-            await self.send({"type": "done", "id": stream_id, "chunks": self.chunks[stream_id]})
+            await self.send({"type": "done", "id": stream_id, "chunks": self.chunks[stream_id],
+                             **({"result": params["_result"]} if "_result" in params else {})})
         except asyncio.CancelledError:
             raise
         except Exception as exc:                                    # noqa: BLE001 - told to the client
             reason = "error"
-            logger.exception("stream %s failed", source)
+            if not isinstance(exc, ServiceError):            # expected failures (no model left...) are not bugs
+                logger.exception("stream %s failed", source)
             await self.error(getattr(exc, "message", None) or "the stream failed; see the log", stream_id)
         finally:
             await _close(producer)
