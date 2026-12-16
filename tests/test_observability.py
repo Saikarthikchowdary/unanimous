@@ -1,6 +1,7 @@
 import json
 import re
 import time
+from datetime import UTC, datetime
 
 import pytest
 
@@ -88,3 +89,16 @@ def test_global_record_uses_the_current_run(isolated_run):
     events = read_events(isolated_run.run_dir)
     assert [e["event"] for e in events] == ["run.started", "global.event"]
     assert observability.current_run_id() == isolated_run.run_id
+
+
+def test_runs_started_in_the_same_instant_still_list_newest_first(tmp_path, monkeypatch):
+    frozen = datetime(2026, 3, 2, 10, 15, tzinfo=UTC)          # Windows' clock often repeats a time
+
+    class StoppedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen
+
+    monkeypatch.setattr(observability, "datetime", StoppedClock)
+    recorders = [Recorder(tmp_path / "runs") for _ in range(20)]
+    assert list_runs(tmp_path / "runs", last=20) == [r.run_dir for r in reversed(recorders)]

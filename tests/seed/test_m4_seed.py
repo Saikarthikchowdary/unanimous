@@ -178,7 +178,10 @@ def test_reminders_from_the_seed_phrases_each_fire_exactly_once_after_the_weeken
         lines.append(f"  {reminder['title'][6:]!r:42} due {reminder['next_run_local'][:16]} -> {outcome}")
         if due <= MONDAY_MORNING:
             assert len(fired) == 1, reminder                       # exactly once
-            assert fired[0]["late_seconds"] > 0                    # and marked late
+            if due < MONDAY_MORNING:
+                assert fired[0]["late_seconds"] > 0                # and marked late
+            else:
+                assert fired[0]["late_seconds"] == 0               # due the moment the laptop woke: on time
         else:
             assert fired == [], reminder                           # not before its time
     print("\nseed phrases as reminders (set Fri 17:00 IST, laptop off until Mon 09:00):\n" + "\n".join(lines) +

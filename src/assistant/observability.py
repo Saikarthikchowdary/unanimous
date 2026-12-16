@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from assistant.redact import redact, redact_text, shorten
@@ -38,9 +38,28 @@ def _clean_details(details: dict) -> dict:
     return {k: shorten(v) if isinstance(v, str) else v for k, v in cleaned.items()}
 
 
+_last_start: datetime | None = None
+_start_lock = threading.Lock()
+
+
+def _next_start_time() -> datetime:
+    """Now, but always later than the previous run's start in this process.
+
+    Windows' clock often returns the same time twice in a row; two runs started in the same
+    instant would then tie, and "newest first" (list_runs) could pick the wrong one.
+    """
+    global _last_start
+    with _start_lock:
+        now = datetime.now(UTC)
+        if _last_start is not None and now <= _last_start:
+            now = _last_start + timedelta(microseconds=1)
+        _last_start = now
+        return now
+
+
 class Recorder:
     def __init__(self, runs_dir: Path, command: str = ""):
-        started = datetime.now(UTC)
+        started = _next_start_time()
         self.run_id = new_run_id(started)
         self.runs_dir = Path(runs_dir)
         self.run_dir = self.runs_dir / f"{started:%Y-%m-%d}" / self.run_id
