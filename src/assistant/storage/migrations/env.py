@@ -11,7 +11,7 @@ target_metadata = Base.metadata
 
 def _ignore_search_tables(obj, name, type_, reflected, compare_to):
     # The FTS5 search index (and SQLite's hidden helper tables for it) is managed by hand.
-    return not (type_ == "table" and name.startswith("search_index"))
+    return not (type_ == "table" and name.startswith(("search_index", "kb_fts")))
 
 
 def _run(connection) -> None:

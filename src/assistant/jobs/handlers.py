@@ -7,6 +7,7 @@
 | hook.deliver      | normal   | (not scheduled) waiting deliveries simply run                     |
 | upload.check      | normal   | (not scheduled) waiting checks simply run                         |
 | import.calendar   | low      | (not scheduled) one at a time, resumes where it stopped           |
+| knowledge.index   | low      | (not scheduled) one at a time, resumes after the last finished file |
 | maintenance.daily | low      | dropped: cleaning up three times in a row does nothing extra      |
 
 Every handler is safe to run twice (work is done AT LEAST once, see storage/jobs.py):
@@ -151,6 +152,19 @@ def import_calendar(ctx) -> dict:
     return {**report, "done": total, "total": total}
 
 
+# ---------------- indexing documents (M6: long, cancellable, resumable) ----------------
+
+def index_documents(ctx) -> dict:
+    """Index one knowledge source. Safe to run again: unchanged files are skipped, each document is
+    saved in one transaction, and the checkpoint lists the files already done (knowledge/indexer.py)."""
+    from assistant.services.errors import KnowledgeUnavailable, NotFound
+
+    try:
+        return ctx.services.knowledge.run_index(ctx)
+    except (KnowledgeUnavailable, NotFound) as exc:
+        raise PermanentJobError(exc.message) from None
+
+
 # ---------------- checking an upload ----------------
 
 def check_upload(ctx) -> dict:
@@ -188,6 +202,9 @@ def build_registry() -> Registry:
         JobKind("import.calendar", import_calendar, "import a .ics file (cancellable, resumes after a stop)",
                 priority=LOW, max_attempts=3, concurrency=1, missed=RUN_LATE,
                 why="never scheduled; one import at a time so the user's own work comes first"),
+        JobKind("knowledge.index", index_documents, "index a document folder (only what changed; resumes)",
+                priority=LOW, max_attempts=3, concurrency=1, missed=RUN_LATE,
+                why="never scheduled; one indexing run at a time so the user's own work comes first"),
         JobKind("maintenance.daily", maintenance, "apply the retention rules, remove expired uploads",
                 priority=LOW, max_attempts=2, concurrency=1, missed=DROP,
                 why="only the newest clean-up matters; missed ones are written down as dropped"),

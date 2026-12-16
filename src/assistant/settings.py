@@ -10,7 +10,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +103,19 @@ class Settings(BaseModel):
     llm_context_tokens: int = Field(default=8000, ge=500, le=500_000)     # conversation history sent, at most
     llm_summary_model: str = "claude-haiku-5-5"                           # shortens long conversations
     llm_warn_price_ratio: float = Field(default=1.5, ge=1.0, le=100.0)    # "notably more expensive"
+    # --- M6: knowledge and RAG (see docs/m6-design.md) ---
+    kb_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"   # meaning-based search (local)
+    kb_reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"      # re-ranks what was found (local)
+    kb_chunk_chars: int = Field(default=1200, ge=200, le=8000)           # passage size when indexing
+    kb_chunk_overlap: int = Field(default=150, ge=0, le=2000)            # characters repeated between passages
+    kb_candidates: int = Field(default=30, ge=5, le=200)                 # found by EACH search before re-ranking
+    kb_top_k: int = Field(default=6, ge=1, le=30)                        # passages given to the assistant
+    # below this re-ranker score: "not in the documents". Measured on the default cross-encoder:
+    # unrelated questions score <= 0.001, real answers in other words ~0.05 (gap log G85).
+    kb_min_relevance: float = Field(default=0.02, ge=0.0, le=1.0)
+    kb_max_file_mb: int = Field(default=50, ge=1, le=2048)               # bigger files are listed, not read
+    kb_access: dict[str, list[str]] = {}       # assistant -> workspaces it may search; missing = all workspaces
+    kb_conflict_overlap: float = Field(default=0.5, ge=0.1, le=1.0)      # how alike two statements must be
     api_token: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
 
@@ -121,6 +134,28 @@ class Settings(BaseModel):
             if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,100}", value):
                 raise ValueError(f"not a model id: {value!r}")
         return values
+
+    @field_validator("kb_access")
+    @classmethod
+    def _access_names(cls, value: dict) -> dict:
+        for assistant, workspaces in value.items():
+            for name in [assistant, *workspaces]:
+                if not re.fullmatch(_NAME_PATTERN, name):
+                    raise ValueError(f"kb_access: {name!r} is not a valid name")
+        return value
+
+    @field_validator("kb_embedding_model", "kb_reranker_model")
+    @classmethod
+    def _local_model_names(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}/[A-Za-z0-9._-]{1,100}", value):
+            raise ValueError(f"not a model name like 'owner/name': {value!r}")
+        return value
+
+    @model_validator(mode="after")
+    def _overlap_smaller_than_chunk(self):
+        if self.kb_chunk_overlap >= self.kb_chunk_chars // 2:
+            raise ValueError("kb_chunk_overlap must be less than half of kb_chunk_chars")
+        return self
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -167,7 +202,10 @@ LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days", "rate_
                  # M5: every LLM setting applies to the next model call
                  "llm_max_retries", "llm_retry_wait_seconds", "llm_retry_max_wait_seconds", "llm_timeout_seconds",
                  "llm_retry_on", "llm_fallback_on", "llm_fallback_order", "llm_max_output_tokens", "llm_effort",
-                 "llm_max_concurrent", "llm_context_tokens", "llm_summary_model", "llm_warn_price_ratio"}
+                 "llm_max_concurrent", "llm_context_tokens", "llm_summary_model", "llm_warn_price_ratio",
+                 # M6: used by the next search or the next indexing run (models: after restart)
+                 "kb_chunk_chars", "kb_chunk_overlap", "kb_candidates", "kb_top_k", "kb_min_relevance",
+                 "kb_max_file_mb", "kb_access", "kb_conflict_overlap"}
 SECRET_SETTINGS = {"api_token", "anthropic_api_key"}
 
 ENV_NAMES = {name: f"ASSISTANT_{name.upper()}" for name in Settings.model_fields}
@@ -178,8 +216,8 @@ def _read_toml(path: Path) -> dict:
     if not path.exists():
         return {}
     try:
-        with path.open("rb") as file:
-            values = tomllib.load(file)
+        # utf-8-sig: Notepad and PowerShell 5.1 put a BOM at the start, which TOML itself refuses
+        values = tomllib.loads(path.read_bytes().decode("utf-8-sig"))
     except tomllib.TOMLDecodeError as exc:
         raise SettingsError(f"{path} is not valid TOML: {exc}") from None
 

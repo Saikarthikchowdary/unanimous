@@ -123,3 +123,11 @@ def test_broken_config_change_keeps_old_settings(tmp_path, caplog):
     with caplog.at_level(logging.ERROR):
         assert store.get().log_level == "INFO"
     assert "Config change ignored" in caplog.text
+
+
+def test_a_config_file_saved_with_a_bom_is_read(tmp_path):
+    """Notepad and PowerShell 5.1 (Set-Content -Encoding utf8) start the file with a BOM."""
+    from assistant.settings import _read_toml
+    config = tmp_path / "config.toml"
+    config.write_bytes("\ufefftimezone = 'Asia/Kolkata'\n".encode("utf-8"))
+    assert _read_toml(config)["timezone"] == "Asia/Kolkata"

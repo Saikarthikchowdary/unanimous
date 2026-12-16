@@ -11,6 +11,7 @@ History lives in our own database (not in the agent's memory), so after a restar
 conversation is all there.
 """
 
+import re
 import threading
 from dataclasses import dataclass
 from datetime import UTC
@@ -24,6 +25,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from assistant import observability
 from assistant.assistants import context as ctxmod
 from assistant.assistants.prompts import load_prompt
+from assistant.assistants.knowledge_tools import document_tools, table_tools
 from assistant.assistants.tools import ToolContext, calendar_tools, memory_tools, task_tools, undo_tool
 from assistant.domain import new_id
 from assistant.llm.chat_model import GatewayChatModel
@@ -52,7 +54,15 @@ ASSISTANTS = {
     "calendar": AssistantSpec("calendar", "Calendar assistant: finds, creates, moves and cancels events, "
                                           "following your scheduling rules.", True),
     "tasks": AssistantSpec("tasks", "Task assistant: finds, creates, changes, completes and deletes tasks.", True),
+    # M6: answers from the user's documents, with sources, only within the folders each may reach
+    "documents": AssistantSpec("documents", "Document assistant: answers questions from your documents, with "
+                                            "sources; says so when they do not contain the answer.", False),
+    "research": AssistantSpec("research", "Research assistant: compares and combines several documents, shows "
+                                          "contradictions, and sources every claim.", False),
+    "tables": AssistantSpec("tables", "Spreadsheet assistant: answers questions about CSV and Excel tables by "
+                                      "calculating (read-only SQL), and points out blank rows and odd columns.", False),
 }
+_CITATION = re.compile(r"\[S(\d+)\]")
 
 
 class AssistantService:
@@ -93,6 +103,12 @@ class AssistantService:
             tools += calendar_tools(ctx) + [undo_tool(ctx)]
         elif name == "tasks":
             tools += task_tools(ctx) + [undo_tool(ctx)]
+        elif name == "documents":
+            tools += document_tools(ctx)
+        elif name == "research":
+            tools += document_tools(ctx, research=True)
+        elif name == "tables":
+            tools += table_tools(ctx) + document_tools(ctx)
         return tools
 
     def _about_user(self, name: str) -> str:
@@ -247,9 +263,26 @@ class AssistantService:
                 "request_ids": [r.request_id for r in results], "model_calls": len(results),
                 "cost_usd": money(cost), "actions": tool_ctx.actions}
 
+    @staticmethod
+    def _sources(tool_ctx, reply: str, warnings: list) -> dict:
+        """M6: which numbered sources the model was given, which it cited, and citations that point nowhere."""
+        if not tool_ctx.sources:
+            return {}
+        given = {s["n"] for s in tool_ctx.sources}
+        cited = sorted({int(n) for n in _CITATION.findall(reply)})
+        unknown = [n for n in cited if n not in given]
+        if unknown:
+            warnings.append({"kind": "unknown_citation", "message": f"the answer cites [S{unknown[0]}], which no "
+                             "tool returned: treat that part with care"})
+        if not cited and "not" not in reply.lower():
+            warnings.append({"kind": "uncited", "message": "documents were searched but the answer cites none of them"})
+        sources = [{k: v for k, v in s.items() if k != "key"} | {"cited": s["n"] in cited} for s in tool_ctx.sources]
+        return {"sources": sources, "cited": [n for n in cited if n in given], "conflicts": tool_ctx.conflicts}
+
     def _save_reply(self, conversation_id, name, turn_id, prompt_version, tool_ctx, chat_model, reply, warnings,
                     explanation) -> dict:
         data = self._turn_data(name, turn_id, prompt_version, tool_ctx, chat_model)
+        data.update(self._sources(tool_ctx, reply, warnings))
         if self.store.llm.summary(conversation_id):
             data["summary_used"] = True
         message = self.store.conversations.add_message(conversation_id, "assistant", reply, data=data)

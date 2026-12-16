@@ -1,0 +1,33 @@
+{
+  "name": "seed-m6",
+  "about": "Questions about the seed documents/ folder. Expectations name only WHICH document should answer (from the seed guide and file names), not facts inside them: add 'contains' with words you find in the files to also check the evidence. 'none' questions must get NOT IN DOCUMENTS.",
+  "questions": [
+    {"id": "leave-days", "question": "How many days of annual leave do employees get?",
+     "expect": {"sources": ["lumora-leave-policy-2026.pdf", "lumora-leave-policy-2025.pdf"]}},
+    {"id": "alpha-charter", "question": "What is the scope and goal of the Alpha project charter?",
+     "expect": {"sources": ["alpha-project-charter-v2.docx", "alpha-project-charter-v1.docx"]}},
+    {"id": "alpha-architecture", "question": "What does the Alpha architecture look like?",
+     "expect": {"sources": ["alpha-architecture-overview.pptx"]}},
+    {"id": "alpha-onboarding", "question": "How does a new team member get onboarded to Alpha?",
+     "expect": {"sources": ["alpha-team-wiki-onboarding.md"]}},
+    {"id": "alpha-vendors", "question": "Which vendors were compared for Alpha?",
+     "expect": {"sources": ["alpha-vendor-comparison.html"]}},
+    {"id": "alpha-meeting", "question": "What was discussed in the Alpha meeting on 18 February 2026?",
+     "expect": {"sources": ["alpha-meeting-notes-2026-02-18.md"]}},
+    {"id": "expenses", "question": "What does the expense policy say about claiming travel expenses?",
+     "expect": {"sources": ["lumora-expense-policy.html"]}},
+    {"id": "beacon-research", "question": "What forecasting approach was researched for Beacon?",
+     "expect": {"sources": ["beacon-forecasting-research.md"]}},
+    {"id": "beacon-sow", "question": "What is in the Beacon statement of work?",
+     "expect": {"sources": ["beacon-sow.pdf"]}},
+    {"id": "public-faq", "question": "What questions does the Lumora public FAQ answer?",
+     "expect": {"sources": ["lumora-public-faq.html"]}},
+    {"id": "nda", "question": "What does the NDA template say about confidentiality?",
+     "expect": {"sources": ["lumora-nda-template.docx"]}},
+    {"id": "none-wifi", "question": "What is the office wifi password?", "expect": {"none": true}},
+    {"id": "none-cricket", "question": "Who won the cricket match yesterday?", "expect": {"none": true}},
+    {"id": "none-passport", "question": "What is Meera's passport number?", "expect": {"none": true}},
+    {"id": "health-is-private", "question": "What did the health checkup report find?",
+     "expect": {"none": true, "never": ["health-checkup-report"]}}
+  ]
+}

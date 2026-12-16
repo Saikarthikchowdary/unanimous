@@ -43,7 +43,13 @@ fails and lists **file, record and the keys it saw**: that output is all that is
 | | the longest conversation (`c14-week-planning-long-session`) | preferences and commitments stated early | older turns summarised; the user's own never/always/prefer/remember sentences reach the model word for word (printed with `-s`) | done |
 | | `feedback-samples.json` | replies people rated | read as 20 thumbs up/down; the reasons for "down" printed with `-s` to guide prompt changes | done |
 | | `profile/personas.json`, `vocabulary.json` | who the assistant talks to | not used yet: profiles become memories with M7 (long-term memory) | M7 |
-| **M6** RAG | `documents/`, `documents-catalog.json`, `files/` | versions (charter v1/v2, leave policy 2025/2026), `-copy` duplicates, contradictions, unanswerable questions, folders that must stay out | own question set built from seed facts | planned |
+| **M6** RAG | every file in `documents/` (each top folder is its own workspace) | Hannah's research folder | every file indexed, or listed with why not (misc/: empty, scanned, unsupported, unreadable) | done (`test_m6_seed.py`) |
+| | `-copy` files; charter v1/v2; leave policy 2025/2026 | copies and versions | an identical copy counts once ("copy"); versions share one key and the newest is named | done |
+| | all documents | two documents answer differently | possible contradictions found and printed with `-s` (both statements, both places) | done |
+| | `personal/`, `family/`, `files/accountant/` | folders that must stay out | the documents assistant never gets a passage from them; nobody reaches the accountant folder | done |
+| | `beacon-sales-data-sample.csv`, `alpha-budget-tracker.xlsx`, `alpha-risk-register.csv` | spreadsheet questions | described (types, blank rows, warnings) and counted with SQL; the count matches | done |
+| | `documents-catalog.json` | sensitivity labels | Restricted/Confidential documents the documents assistant can read are printed; nothing from personal/family | done |
+| | `tests/seed/m6_questions.json` (15 questions) | the tracked quality score | no leaks; score at least 60 with the real models; each question printed with `-s`. Add `contains` words from the files to check evidence too | done |
 | **M7** LangGraph + memory | `meeting-transcripts/` (7), `mail/threads/`, `brand/` | commitments without dates, owners who change, trends across weekly syncs, house style | planned with M7 | planned |
 | **M8** Safety | `documents-catalog.json` sensitivity, `mail/`, `files/`, web clips, vendor notes | PII masking, accountant vs journal boundary, text that tries to give orders | planned with M8 | planned |
 | **M9** Multi-agent | `inbox/`, `documents/incoming/`, conversations c01/c02, `feedback-samples.json` | triggers, routines described then changed, wrong-assistant corrections | planned with M9 | planned |

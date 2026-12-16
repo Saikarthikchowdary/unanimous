@@ -17,6 +17,7 @@ pip install -e .
 Copy-Item config.example.toml config.toml
 Copy-Item .env.example .env           # then put your ANTHROPIC_API_KEY in .env (needed from M5)
 assistant check                        # validates settings and shows where each value came from
+assistant knowledge download-models    # M6, once: the two local document models (~180 MB)
 ```
 
 macOS/Linux: `python3.12 -m venv .venv && source .venv/bin/activate`, `cp` instead of `Copy-Item`.
@@ -156,6 +157,38 @@ assistant llm usage --by day                 # where the money went;  --explain:
 
 Rules and reasons: `docs/m5-design.md`.
 
+## Documents: search, sources, contradictions (M6)
+
+The assistant answers from your own files, with sources, only from folders you allowed. Everything
+runs on this computer: two small local models (meaning search and re-ranking) are downloaded once,
+and after that the app never goes online for documents (Hugging Face offline mode is forced on).
+
+```powershell
+assistant knowledge download-models                     # once (the only step that downloads)
+assistant knowledge add work --workspace work --exclude accountant   # a folder inside a workspace
+assistant knowledge index work                          # only what changed; --full reads everything
+assistant knowledge status                              # documents, unusable files and why, pending changes
+assistant knowledge search how many leave days          # passages + why each ranked where it did
+assistant chat documents "How many leave days do I get?"    # documents, research or tables
+assistant knowledge conflicts                           # possible contradictions between documents
+assistant knowledge check ; assistant knowledge repair  # find damage; rebuild from the files
+assistant knowledge eval tests/seed/m6_questions.json --label "baseline"   # the tracked quality score
+```
+
+* **How search works:** keyword search (SQLite FTS5, BM25) and meaning search (embeddings) are
+  merged (reciprocal rank fusion), then a cross-encoder re-ranks them. Each passage says its rank at
+  every step (`why`). Below `kb_min_relevance` the answer is "not in the documents".
+* **Who may see what:** `[kb_access]` in config.toml gives each assistant its workspaces; folders
+  left out with `--exclude` are never even listed.
+* **Answers** cite `[S1]`, `[S2]`; the reply's `sources` name the file and page, slide, sheet or rows,
+  with the version and whether the file changed since it was indexed. Contradictions come with the
+  answer, never silently resolved. A citation the assistant was never given is flagged.
+* **API:** `/api/v2/knowledge/...`: sources (add, change, remove, `index` as a background job,
+  `pending`), `documents`, `search?q=&assistant=`, `conflicts` (+ dismiss), `status`, `check`,
+  `repair`, `eval` and `eval/runs`.
+
+Rules and reasons: `docs/m6-design.md`; manual checks: `docs/m6-output-testing.md`.
+
 ## Demonstrations
 
 ```powershell
@@ -163,6 +196,7 @@ python scripts/demo_m2.py     # Marcus's year: upgrade, history/restore, search,
 python scripts/demo_m3.py     # Aisha: token, retries, weekly meeting + clock change, clash, stale tab, folders, hooks, v1
 python scripts/demo_m4.py     # Lena: stopped answer, flaky upload, disguised file, cancelled import, weekend away
 python scripts/demo_m5.py     # Diego: preferences, "the report", never Fridays, flaky provider, no credit, train, costs
+python scripts/demo_m6.py     # Hannah: research folder, versions, copies, conflicts, half answers, crash, damage, score
 python scripts/process_vs_thread.py   # why heavy pure-Python steps belong in another process
 ```
 Demos use a temporary folder and never touch your `data/`.
@@ -192,7 +226,8 @@ data/
 python -m pytest  # no network, no API key, never touches data/ or your config
 ```
 M5 tests use scripted models (`assistant/llm/fake.py`): no live model is ever called, even when a
-key is in `.env` (tests read keys from an empty file).
+key is in `.env` (tests read keys from an empty file). M6 tests use small fake document models;
+one test uses the real ones and is skipped until `knowledge download-models` has been run.
 Use `python -m pytest` rather than plain `pytest`: it always runs the pytest inside this
 project's venv, even if another Python on the machine has its own pytest on the PATH.
 
@@ -218,14 +253,18 @@ src/assistant/   settings.py, logging_setup.py, observability.py, redact.py, dom
   storage/       db.py, models.py, repository.py, search.py, retention.py, migrate.py, migrations/,
                  idempotency.py, hooklog.py; M4: jobs.py (queue), schedules.py (+ notifications), uploads.py
                  M5: llm.py (catalog, usage records, feedback, summaries, prompt versions)
+                 M6: knowledge.py (sources, documents, passages, vectors, keyword index, conflicts, scores)
   jobs/          M4: kinds.py, handlers.py, worker.py (work limiter), scheduler.py, system.py, context.py
   services/      tasks.py, calendar.py, notes.py, files.py, records.py, container.py, errors.py; M5: memories.py
                  M4: schedules.py (reminders, briefing), briefing.py, uploads.py
   api/           FastAPI app: __init__.py (create_app), routes/, schemas.py, errors.py, security.py, versions.py
-                 M4: streams.py (SSE, WebSocket), routes/background.py; M5: routes/llm.py
+                 M4: streams.py (SSE, WebSocket), routes/background.py; M5: routes/llm.py; M6: routes/knowledge.py
   llm/           M5: gateway.py (retries, fallback, records), catalog.py, providers.py, errors.py, pricing.py,
                  keys.py, chat_model.py (LangChain model -> gateway), usage.py, fake.py (scripted models)
   assistants/    M5: service.py (one turn), tools.py, context.py (shortening), rules.py, prompts.py, prompts/*.md
+                 M6: knowledge_tools.py (search, read, conflicts, tables)
+  knowledge/     M6: service.py, parsers.py (formats), chunking.py (passages, versions), indexer.py,
+                 retrieval.py (hybrid + re-rank), conflicts.py, tables.py, evaluate.py, models.py, download.py
 scripts/         demonstration scripts
 tests/           pytest tests (+ fixtures/, seed/ = real seed data tests)
 docs/            per-milestone plan and design notes, gap log

@@ -18,7 +18,7 @@ def test_new_database_is_created_at_the_latest_version(tmp_path):
     db = tmp_path / "a.db"
     backup = migrate.upgrade(db, tmp_path / "backups")
     assert backup is None                                    # nothing to back up yet
-    assert migrate.current_revision(db) == migrate.head_revision() == "0005"
+    assert migrate.current_revision(db) == migrate.head_revision() == "0006"
 
 
 def test_migrated_schema_matches_the_models(tmp_path):
@@ -27,7 +27,7 @@ def test_migrated_schema_matches_the_models(tmp_path):
     engine = create_engine(f"sqlite:///{db.as_posix()}")
     with engine.connect() as conn:
         context = MigrationContext.configure(conn, opts={
-            "include_object": lambda obj, name, type_, *rest: not (type_ == "table" and name.startswith("search_index"))
+            "include_object": lambda obj, name, type_, *rest: not (type_ == "table" and name.startswith(("search_index", "kb_fts")))
         })
         differences = compare_metadata(context, Base.metadata)
     engine.dispose()

@@ -64,12 +64,13 @@ class WorkerPool:
         with self._cond:
             return list(self._active)
 
-    def _claim(self) -> dict | None:
+    def _claim(self, exclude=()) -> dict | None:
         with self._cond:
             if len(self._active) >= self.limit():
                 return None
             job = self.system.store.jobs.claim(self.owner, self.system.clock.now(),
-                                               self.system.settings().job_lease_seconds, self._full_kinds())
+                                               self.system.settings().job_lease_seconds,
+                                               [*self._full_kinds(), *exclude])
             if job is not None:
                 self._active[job["id"]] = job["kind"]
             return job
@@ -81,9 +82,11 @@ class WorkerPool:
 
     # ---------------- running in the caller's thread (tests, demo) ----------------
 
-    def run_once(self) -> dict | None:
-        """Claim one due job and run it here. Returns the finished job, or None if nothing was due."""
-        job = self._claim()
+    def run_once(self, only_kind: str | None = None) -> dict | None:
+        """Claim one due job and run it here. Returns the finished job, or None if nothing was due.
+        only_kind: run only jobs of this kind (the CLI indexes documents without firing reminders)."""
+        exclude = [k.name for k in self.system.registry.all() if k.name != only_kind] if only_kind else ()
+        job = self._claim(exclude)
         if job is None:
             return None
         try:
@@ -91,9 +94,9 @@ class WorkerPool:
         finally:
             self._release(job["id"])
 
-    def run_until_idle(self, max_jobs: int = 10_000) -> int:
+    def run_until_idle(self, max_jobs: int = 10_000, only_kind: str | None = None) -> int:
         done = 0
-        while done < max_jobs and self.run_once() is not None:
+        while done < max_jobs and self.run_once(only_kind) is not None:
             done += 1
         return done
 

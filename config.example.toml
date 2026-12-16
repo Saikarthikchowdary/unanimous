@@ -80,6 +80,24 @@ llm_summary_model = "claude-haiku-5-5"
 # Switching to a model this many times dearer (input or output price) asks you to confirm.
 llm_warn_price_ratio = 1.5
 
+# ---- M6: documents (knowledge base). All live except the two models (RESTART needed). ----
+# The local models, downloaded ONCE with:  python -m assistant knowledge download-models
+# kb_embedding_model = "sentence-transformers/all-MiniLM-L6-v2"
+# kb_reranker_model = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+# Passage size and the text carried over between passages, in characters.
+kb_chunk_chars = 1200
+kb_chunk_overlap = 150
+# Candidates taken from each search before re-ranking, and passages given to the assistant.
+kb_candidates = 30
+kb_top_k = 6
+# Below this re-ranker score the answer is "not in the documents" (measured: unrelated <= 0.001,
+# an answer in other words ~0.05, a direct answer ~1.0). Check a change with `knowledge eval`.
+kb_min_relevance = 0.02
+# Bigger files are listed, not read.
+kb_max_file_mb = 50
+# How alike two sentences must be (0.1-1) before different numbers in them count as a contradiction.
+kb_conflict_overlap = 0.5
+
 # The ONLY folders the assistant may touch (list, read, write). Nothing else, ever. RESTART needed.
 # Use single quotes on Windows. Files whose name starts with "." are treated as outside.
 [workspaces]
@@ -96,3 +114,10 @@ llm_warn_price_ratio = 1.5
 # events = ["task.completed"]
 # command = ["python", 'C:\scripts\task_done.py']
 # timeout_seconds = 10
+
+# M6: which workspaces each document assistant may search (live). An assistant not listed here
+# may search every workspace that has a source. Uncomment to keep 'documents' to work material:
+# [kb_access]
+# documents = ["work"]
+# tables = ["work"]
+# research = ["work", "personal"]

@@ -137,6 +137,11 @@ class JobSystem:
         self.scheduler.stop()
         self.pool.stop(timeout)
 
+    def run_now(self, kind: str) -> int:
+        """The CLI (M6 indexing): pick up interrupted jobs of this kind, then run its due jobs here and now."""
+        self.pool._look_after_leases(force=True)
+        return self.pool.run_until_idle(only_kind=kind)
+
     def run_due(self, max_jobs: int = 10_000) -> int:
         """Tests and the demonstration: fire due schedules, recover interrupted jobs, run what is due."""
         self.pool._look_after_leases(force=True)

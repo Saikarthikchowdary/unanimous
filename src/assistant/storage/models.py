@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import (
-    JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, TypeDecorator, text,
+    JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, TypeDecorator, text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
@@ -459,3 +459,100 @@ class PromptVersion(Base):
     first_used_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
 
     __table_args__ = (Index("ux_prompt_versions", "assistant", "version", unique=True),)
+
+
+# ---------------------------------------------------------------- M6: knowledge (documents and passages)
+
+class KnowledgeSource(Base):
+    """A folder the user chose to index: a path inside one of their workspaces (the M3 boundary)."""
+
+    __tablename__ = "kb_sources"
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    workspace: Mapped[str] = mapped_column(String(40), nullable=False)
+    path: Mapped[str] = mapped_column(Text, nullable=False, default="")        # relative to the workspace
+    exclude: Mapped[list] = mapped_column(JSON, nullable=False, default=list)  # patterns the user ruled out
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    last_indexed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    last_job_id: Mapped[int | None] = mapped_column(Integer)
+
+
+class KnowledgeDocument(Base):
+    """One file found in a source, whether it could be read or not (then `problem` says why)."""
+
+    __tablename__ = "kb_documents"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    source: Mapped[str] = mapped_column(ForeignKey("kb_sources.name", ondelete="CASCADE"), nullable=False,
+                                        index=True)
+    workspace: Mapped[str] = mapped_column(String(40), nullable=False)
+    path: Mapped[str] = mapped_column(Text, nullable=False)                   # relative to the workspace
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)             # pdf, docx, md, csv ...
+    status: Mapped[str] = mapped_column(String(20), nullable=False)           # see knowledge/indexer.py
+    problem: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mtime_ns: Mapped[int] = mapped_column(Integer, nullable=False, default=0) # the file's own change time
+    file_hash: Mapped[str | None] = mapped_column(String(64), index=True)     # sha256 of the bytes read
+    duplicate_of: Mapped[str | None] = mapped_column(String(32))              # same bytes as this document
+    version_key: Mapped[str] = mapped_column(Text, nullable=False, default="")  # name without v1/2025/final/copy
+    version_label: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    settings_used: Mapped[dict | None] = mapped_column(JSON)                  # chunk size, overlap, model
+    indexed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+    __table_args__ = (Index("ux_kb_documents_path", "workspace", "path", unique=True),)
+
+
+class KnowledgeChunk(Base):
+    """One passage of a document, with where it is (page, sheet, rows, heading) and its meaning vector."""
+
+    __tablename__ = "kb_chunks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("kb_documents.id", ondelete="CASCADE"), nullable=False,
+                                             index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    location: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    text_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    embedding: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)    # float32, normalised
+    dims: Mapped[int] = mapped_column(Integer, nullable=False)
+    model: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
+class KnowledgeConflict(Base):
+    """Two documents that say different things about the same subject. Shown, never silently resolved."""
+
+    __tablename__ = "kb_conflicts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    chunk_a: Mapped[int] = mapped_column(ForeignKey("kb_chunks.id", ondelete="CASCADE"), nullable=False, index=True)
+    chunk_b: Mapped[int] = mapped_column(ForeignKey("kb_chunks.id", ondelete="CASCADE"), nullable=False, index=True)
+    statement_a: Mapped[str] = mapped_column(Text, nullable=False)
+    statement_b: Mapped[str] = mapped_column(Text, nullable=False)
+    values_a: Mapped[list] = mapped_column(JSON, nullable=False)
+    values_b: Mapped[list] = mapped_column(JSON, nullable=False)
+    subject: Mapped[str] = mapped_column(Text, nullable=False, default="")    # the words both statements share
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")   # open / dismissed
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    found_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class KnowledgeEvalRun(Base):
+    """One scoring of retrieval on a question set, kept so the next run can say better or worse."""
+
+    __tablename__ = "kb_eval_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now, index=True)
+    question_set: Mapped[str] = mapped_column(Text, nullable=False)
+    question_set_hash: Mapped[str] = mapped_column(String(20), nullable=False)
+    settings_used: Mapped[dict] = mapped_column(JSON, nullable=False)
+    scores: Mapped[dict] = mapped_column(JSON, nullable=False)
+    results: Mapped[list] = mapped_column(JSON, nullable=False)
+    label: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class KnowledgeState(Base):
+    """Small facts about the index (its generation number: goes up on every change, for caching)."""
+
+    __tablename__ = "kb_state"
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, nullable=False)

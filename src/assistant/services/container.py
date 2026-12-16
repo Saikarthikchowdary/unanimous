@@ -47,7 +47,9 @@ class Services:
     llm_registry: object = None          # providers -> LangChain chat models (tests register fakes here)
     catalog: object = None               # models, prices, the default model, switch checks
     gateway: object = None               # the ONE way to call a model
-    assistants: object = None            # general, personal, calendar, tasks
+    assistants: object = None            # general, personal, calendar, tasks (+ M6: documents, research, tables)
+    # ---- M6 ----
+    knowledge: object = None             # documents: indexing, retrieval, contradictions, quality score
 
     def search(self, text: str, kinds=None, limit: int = 20) -> list[dict]:
         return self.store.search(text, kinds=kinds, limit=limit)
@@ -59,12 +61,14 @@ class Services:
 
 
 def build_services(settings: Settings, store, background_hooks: bool = True, *, clock=None,
-                   settings_provider=None, uploads_dir: Path | None = None, llm_sleep=None) -> Services:
+                   settings_provider=None, uploads_dir: Path | None = None, llm_sleep=None,
+                   knowledge_models=None) -> Services:
     """background_hooks=True: hook deliveries go through the job queue (retried; `assistant serve`).
     False: delivered at once, in order (tests, demos).
     settings_provider: a function giving the CURRENT settings (live settings); default: these settings.
     clock: where 'now' comes from (tests pass a FakeClock to travel through a weekend).
-    llm_sleep: how the gateway waits between retries (tests pass a fake: no real waiting)."""
+    llm_sleep: how the gateway waits between retries (tests pass a fake: no real waiting).
+    knowledge_models: the embedder and re-ranker (tests pass FakeModels: no torch, no model files)."""
     settings_provider = settings_provider or (lambda: settings)
     clock = clock or SystemClock()
     hub = ProgressHub()
@@ -94,6 +98,9 @@ def build_services(settings: Settings, store, background_hooks: bool = True, *, 
     )
     jobs.services = services
     _add_llm(services, settings, settings_provider, llm_sleep)
+    from assistant.knowledge.service import KnowledgeService
+
+    services.knowledge = KnowledgeService(services, settings_provider, models=knowledge_models)
     jobs.add_dead_listener(dead_job_listener(services))
     return services
 

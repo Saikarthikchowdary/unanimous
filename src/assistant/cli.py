@@ -13,6 +13,12 @@
     assistant llm usage [--by day] [--since 2026-03-01] [--explain]   where the money went
     assistant chat ASSISTANT TEXT [--conversation ID] [--model M]  talk to an assistant (calls the model)
     assistant history [CONVERSATION_ID]  read conversations - no model, works offline
+    assistant knowledge download-models  the ONE step that downloads: the local embedder and re-ranker (M6)
+    assistant knowledge add NAME --workspace W [--path P] [--exclude X ...]   choose a folder to index
+    assistant knowledge index NAME [--full]   index it now (a background job: only what changed)
+    assistant knowledge status|sources|documents|conflicts|check|repair [--rebuild]
+    assistant knowledge search TEXT [--assistant A]   find passages, with why each ranked where it did
+    assistant knowledge eval QUESTIONS.json [--label L] | eval --history   the tracked quality score
     assistant token                      print a new random API token to put in .env
     assistant serve                      start the local API on 127.0.0.1 (docs at /docs), with the
                                          background workers and the scheduler (M4)
@@ -78,11 +84,26 @@ def build_parser() -> argparse.ArgumentParser:
     llm.add_argument("--explain", action="store_true", help="usage: the costliest turns and why")
 
     chat = commands.add_parser("chat", help="send one message to an assistant (calls the model)")
-    chat.add_argument("assistant", choices=["general", "personal", "calendar", "tasks"])
+    chat.add_argument("assistant", choices=["general", "personal", "calendar", "tasks", "documents", "research",
+                                            "tables"])
     chat.add_argument("text", nargs="+")
     chat.add_argument("--conversation", help="continue this conversation")
     chat.add_argument("--model", help="use this model for this message")
     chat.add_argument("--confirm", action="store_true")
+
+    kb = commands.add_parser("knowledge", help="documents: index folders, search, contradictions, quality (M6)")
+    kb.add_argument("action", choices=["download-models", "sources", "add", "remove", "index", "status", "documents",
+                                       "search", "conflicts", "check", "repair", "eval"])
+    kb.add_argument("words", nargs="*", help="add/remove/index: the source name; search: the question; "
+                                             "eval: the question-set file")
+    kb.add_argument("--workspace", help="add: the workspace (from config.toml) the folder is in")
+    kb.add_argument("--path", default="", help="add: the folder inside the workspace (default: all of it)")
+    kb.add_argument("--exclude", nargs="*", default=[], help="add: folders or patterns to stay out of")
+    kb.add_argument("--full", action="store_true", help="index: read every file again")
+    kb.add_argument("--rebuild", action="store_true", help="repair: empty the index and read everything again")
+    kb.add_argument("--assistant", help="search: within this assistant's reach")
+    kb.add_argument("--label", default="", help="eval: a note for this run (what you changed)")
+    kb.add_argument("--history", action="store_true", help="eval: show earlier scores")
 
     history = commands.add_parser("history", help="read conversations (offline)")
     history.add_argument("conversation", nargs="?")
@@ -288,6 +309,17 @@ def cmd_chat(settings, args) -> int:
                                           model=args.model, confirm_model=args.confirm,
                                           on_chunk=lambda text: print(text, end="", flush=True))
         print()
+        for source in result.get("sources", []):                   # M6: where the answer came from
+            mark = "*" if source["cited"] else " "
+            extra = ", ".join(x for x in (source.get("version_label"), source.get("modified")) if x)
+            stale = "" if source.get("freshness") in (None, "current") else f"  WARNING: {source['freshness']}"
+            print(f" {mark}[S{source['n']}] {source['workspace']}/{source['path']}"
+                  f"{' - ' + source['location'] if source['location'] else ''}{' (' + extra + ')' if extra else ''}{stale}")
+        for conflict in result.get("conflicts", []):
+            print(f"  CONFLICT: {conflict['a']['path']} \"{conflict['statement_a']}\" vs "
+                  f"{conflict['b']['path']} \"{conflict['statement_b']}\"")
+        for warning in result.get("warnings", []):
+            print(f"  warning ({warning['kind']}): {warning['message']}", file=sys.stderr)
         print(f"[{result['model']}{' (fallback)' if result['fallback_used'] else ''}, ${result['cost_usd']}, "
               f"conversation {result['conversation_id']}]", file=sys.stderr)
         return 0
@@ -296,6 +328,145 @@ def cmd_chat(settings, args) -> int:
         for attempt in exc.details.get("tried", []):
             print(f"  try {attempt['n']}: {attempt['model']} - {attempt['status']} {attempt['error_kind'] or ''}",
                   file=sys.stderr)
+        return 1
+    finally:
+        services.close()
+        store.close()
+
+
+def cmd_knowledge(settings, args) -> int:
+    """M6. Indexing goes through the job system (the same job the API queues), run here and now."""
+    import json
+    import subprocess
+    from pathlib import Path
+
+    from assistant.services.errors import ServiceError
+
+    action, words = args.action, args.words
+    if action == "download-models":
+        root = Path(settings.data_dir) / "models"
+        print(f"Downloading {settings.kb_embedding_model} and {settings.kb_reranker_model} into {root}\n"
+              "(this is the only step that downloads; the app itself never does)")
+        return subprocess.call([sys.executable, "-m", "assistant.knowledge.download", str(root),
+                                settings.kb_embedding_model, settings.kb_reranker_model])
+    store, services = _llm_services(settings)
+    knowledge = services.knowledge
+    try:
+        if action in ("add", "remove", "index") and len(words) != 1:
+            print(f"knowledge {action} needs exactly one source name", file=sys.stderr)
+            return 2
+        if action == "sources":
+            for source in knowledge.sources():
+                counts = ", ".join(f"{n} {k}" for k, n in sorted(source["documents"].items())) or "not indexed yet"
+                print(f"{source['name']:<16} {source['workspace']}/{source['path'] or '.'}  exclude={source['exclude']}"
+                      f"  [{counts}]")
+            return 0
+        if action == "add":
+            if not args.workspace:
+                print("knowledge add needs --workspace", file=sys.stderr)
+                return 2
+            source = knowledge.add_source(words[0], args.workspace, args.path, args.exclude)
+            print(f"added {source['name']}: {source['workspace']}/{source['path'] or '.'}; now run "
+                  f"`python -m assistant knowledge index {source['name']}`")
+            return 0
+        if action == "remove":
+            print(knowledge.remove_source(words[0]))
+            return 0
+        if action == "index":
+            job, created = knowledge.index(words[0], args.full)
+            print(f"job {job['id']} ({'queued' if created else 'already queued'}); running it now...")
+            services.jobs.run_now("knowledge.index")
+            job = services.jobs.get(job["id"])
+            if job["status"] == "running":
+                print(f"job {job['id']} is still held by another run of the app (until {job['lease_until']} UTC). "
+                      "If that run was stopped or the computer died, run this command again after that time: "
+                      "it continues where it stopped.", file=sys.stderr)
+                return 1
+            if job["status"] == "queued":
+                print(f"job {job['id']} failed ({job.get('last_error') or 'see the log'}) and will try again at "
+                      f"{job['run_at']} UTC: run this command again then (it continues where it stopped).",
+                      file=sys.stderr)
+                return 1
+            result = job.get("result") or {}
+            print(f"{job['status']}: " + ", ".join(f"{k} {result.get(k, 0)}" for k in (
+                "files", "indexed", "unchanged", "time_only", "moved", "removed", "copies", "passages", "conflicts")))
+            for problem in result.get("problems", []):
+                print(f"  {problem['status']:<11} {problem['path']}: {problem.get('reason', '')}")
+            if job["status"] != "succeeded":
+                print(f"  {job.get('last_error') or job.get('note') or ''}", file=sys.stderr)
+                return 1
+            return 0
+        if action == "status":
+            status = knowledge.status()
+            print(json.dumps(status, indent=2, default=str))
+            return 0
+        if action == "documents":
+            for doc in knowledge.documents():
+                note = f"  - {doc['problem']}" if doc["problem"] else ""
+                print(f"{doc['status']:<11} {doc['workspace']}/{doc['path']} ({doc['chunk_count']} passages){note}")
+            return 0
+        if action == "search":
+            result = knowledge.search(" ".join(words), assistant=args.assistant)
+            print(f"how: {result['how']}\nreach: {result['workspaces']}; considered {result['considered']} "
+                  f"passage(s); best relevance {result['best_relevance']:.2f} (needed {result['min_relevance']})")
+            if not result["enough"]:
+                print("NOT IN THE DOCUMENTS - closest passages (not an answer):")
+            for p in result["passages"]:
+                print(f"\n#{p['final_rank']} {p['path']} - {p['location'] or 'start'}  [{p['why']}]")
+                if p.get("versions"):
+                    v = p["versions"]
+                    print(f"   versions: {v['count']}, newest: {v['newest']['path']}" + (" (this one)"
+                                                                                          if v["this_is_newest"] else ""))
+                if p.get("freshness") not in (None, "current"):
+                    print(f"   WARNING: {p['freshness']}")
+                print("   " + p["text"][:300].replace("\n", " "))
+            for c in result["conflicts"]:
+                print(f"\nCONFLICT: {c['a']['path']}: \"{c['statement_a']}\"\n      vs {c['b']['path']}: "
+                      f"\"{c['statement_b']}\"")
+            return 0
+        if action == "conflicts":
+            for c in knowledge.conflicts():
+                print(f"#{c['id']} {c['a']['path']} ({c['a']['location']}) vs {c['b']['path']} ({c['b']['location']})\n"
+                      f"   \"{c['statement_a']}\"\n   \"{c['statement_b']}\"")
+            return 0
+        if action == "check":
+            result = knowledge.check()
+            print("index OK" if result["ok"] else json.dumps(result["problems"], indent=2))
+            return 0 if result["ok"] else 1
+        if action == "repair":
+            result = knowledge.repair(args.rebuild)
+            print(json.dumps(result, indent=2, default=str))
+            services.jobs.run_now("knowledge.index")
+            print("after repair:", "index OK" if knowledge.check()["ok"] else knowledge.check()["problems"])
+            return 0
+        if action == "eval":
+            if args.history:
+                for run in knowledge.eval_runs():
+                    s = run["scores"]
+                    print(f"run {run['id']}  {run['started_at']:%Y-%m-%d %H:%M}  {run['question_set']:<18} score "
+                          f"{s['score']:>5}  hit {s['hit_at_k']}  mrr {s['mrr']}  none-ok {s['no_answer_correct']}  "
+                          f"leaks {s['leaks']}  {run['label']}")
+                return 0
+            if len(words) != 1:
+                print("knowledge eval needs the question-set file", file=sys.stderr)
+                return 2
+            run = knowledge.evaluate(Path(words[0]), args.label)
+            s = run["scores"]
+            print(f"{run['question_set']}: score {s['score']} / 100 on {s['questions']} questions  (hit@k "
+                  f"{s['hit_at_k']}, recall {s['recall_at_k']}, MRR {s['mrr']}, evidence {s['evidence']}, "
+                  f"'not in documents' right {s['no_answer_correct']}, leaks {s['leaks']})")
+            for row in run["results"]:
+                mark = "ok " if row["score"] >= 75 else "LOW"
+                print(f"  {mark} {row['score']:>5}  {row['id']}: {row['question'][:70]}")
+            change = run["compared_with_previous"]
+            if change:
+                print(f"compared with run {change['previous_run']}: {change['verdict']} "
+                      f"({change['score_change']:+} points); better: {change['better'] or '-'}; worse: "
+                      f"{change['worse'] or '-'}; settings changed: {change['settings_changed'] or 'none'}")
+            return 0
+        return 2
+    except ServiceError as exc:
+        print(exc.message, file=sys.stderr)
         return 1
     finally:
         services.close()
@@ -405,4 +576,6 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_chat(settings, args)
         if args.command == "history":
             return cmd_history(settings, args.conversation)
+        if args.command == "knowledge":
+            return cmd_knowledge(settings, args)
         return cmd_search(settings, args.text)

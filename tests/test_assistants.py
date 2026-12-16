@@ -304,7 +304,7 @@ def test_memories_can_be_seen_added_and_forgotten(diego):
 
 def test_the_assistants_are_listed_with_their_model_and_prompt_version(diego):
     listed = {a["name"]: a for a in diego.client.get("/api/v2/assistants").json()}
-    assert set(listed) == {"general", "personal", "calendar", "tasks"}
+    assert set(listed) == {"general", "personal", "calendar", "tasks", "documents", "research", "tables"}
     assert listed["calendar"]["changes_data"] and not listed["general"]["changes_data"]
     assert listed["tasks"]["model"] == "fake-big" and len(listed["tasks"]["prompt_version"]) == 12
 

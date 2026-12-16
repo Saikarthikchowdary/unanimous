@@ -38,6 +38,8 @@ class ToolContext:
     conversation_id: str | None = None
     previous_actions: list = field(default_factory=list)     # from earlier turns, oldest first
     actions: list = field(default_factory=list)              # made in this turn
+    sources: list = field(default_factory=list)              # M6: [S1], [S2]... handed to the model
+    conflicts: list = field(default_factory=list)            # M6: contradictions shown to the model
 
     @property
     def actor(self) -> str:

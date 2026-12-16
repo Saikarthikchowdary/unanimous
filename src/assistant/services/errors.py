@@ -59,3 +59,10 @@ class LLMUnavailable(ServiceError):
 class LLMRequestRejected(ServiceError):
     """The provider refused the request itself; trying again or elsewhere would not help."""
     code = "llm_request_rejected"
+
+
+# ---- M6: documents ----
+
+class KnowledgeUnavailable(ServiceError):
+    """Document search cannot run: the local models are not on this computer yet (the message says how)."""
+    code = "knowledge_unavailable"
