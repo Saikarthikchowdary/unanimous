@@ -82,3 +82,17 @@ def test_adding_a_message_marks_activity_without_a_new_version(store):
     assert after["version"] == before["version"]
     assert after["last_activity_at"] >= before["last_activity_at"]
     assert [m["content"] for m in store.conversations.messages(conversation["id"])] == ["Good morning"]
+
+
+def test_a_task_deleted_in_the_same_instant_as_its_project_still_stays_deleted(store, alpha, monkeypatch):
+    from datetime import UTC, datetime
+
+    from assistant.storage import repository
+    frozen = datetime(2026, 3, 2, 10, 15, tzinfo=UTC)               # Windows' clock often repeats a time
+    monkeypatch.setattr(repository, "utc_now", lambda: frozen)
+    project, task, _ = alpha
+    store.tasks.delete(task["id"])                                  # on its own, same clock reading
+    store.projects.delete(project["id"])
+    store.projects.undelete(project["id"])
+    with pytest.raises(NotFoundError):
+        store.tasks.get(task["id"])

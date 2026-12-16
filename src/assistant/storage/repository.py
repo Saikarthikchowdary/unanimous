@@ -299,7 +299,7 @@ class ProjectRepository(Repository):
     title_field = "name"
 
     def _after_delete(self, session, row, actor):
-        # Rule: a project's tasks go to the trash with it (same timestamp, so they come back together).
+        # Rule: a project's tasks go to the trash with it; their history says "deleted with the project".
         for task in session.scalars(select(Task).where(Task.project_id == row.id, Task.deleted_at.is_(None))):
             task.deleted_at = row.deleted_at
             session.flush()
@@ -307,8 +307,17 @@ class ProjectRepository(Repository):
             search.remove_record(session, "task", task.id)
 
     def _after_undelete(self, session, row, deleted_at, actor):
+        # Only the tasks that went to the trash WITH the project come back. The time alone cannot tell:
+        # Windows' clock often gives a task deleted on its own a moment earlier the very same time. So
+        # the task's newest history entry must say it was deleted because of its project.
         tasks = TaskRepository(self.db)
         for task in session.scalars(select(Task).where(Task.project_id == row.id, Task.deleted_at == deleted_at)):
+            last = session.scalars(
+                select(RecordHistory).where(RecordHistory.entity_type == "task", RecordHistory.entity_id == task.id)
+                .order_by(RecordHistory.version.desc()).limit(1)
+            ).first()
+            if last is None or last.action != "delete" or not last.actor.endswith(":project"):
+                continue                                       # deleted on its own: stays in the trash
             task.deleted_at = None
             session.flush()
             tasks._write_history(session, task, "undelete", {"deleted_at"}, f"{actor}:project")
