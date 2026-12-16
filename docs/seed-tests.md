@@ -34,7 +34,11 @@ fails and lists **file, record and the keys it saw**: that output is all that is
 | | `calendar/partner-calendar-export.ics` | another tool's export | imports with no problems; importing twice adds nothing | done |
 | | `phrases/time-phrases.json` | how people phrase dates | each phrase is answered exactly or "not understood", never wrong | done |
 | | `files/workspace` vs `workspace-old/`, `accountant/`, `journal/` | "only my work folder"; awkward names; hidden files | every normal file listed and readable; hidden files invisible; neighbours unreachable and never confirmed | done |
-| **M4** Jobs + streaming | `documents/misc/` (broken PDF, empty file, unsupported type, scanned image), `inbox/`, date phrases | files that are not what they claim, items arriving, missed reminders | planned with M4 | planned |
+| **M4** Jobs + streaming | `documents/misc/` | Lena's file that is not what it claims | broken PDF and empty file refused with the reason; `.xyz` refused before upload; the scanned image accepted with a "no OCR" note (refused if it is no image at all) | done (`test_m4_seed.py`) |
+| | every other file in `documents/` | a flaky connection | each sent in pieces with one lost piece; stored byte-for-byte | done |
+| | `inbox/` + `calendar/partner-calendar-export.ics` | things arriving during a long task | inbox uploads are stored while the partner import is still running | done |
+| | `calendar/partner-calendar-export.ics` | a long import the user stops | cancelled after the first events, retried, finished; no duplicates | done |
+| | `phrases/time-phrases.json` + March 2026 | reminders and "what was missed over the weekend" | phrases become reminders on Friday 6 March 17:00; laptop off until Monday 09:00; each due reminder shown exactly once and marked late, none early, one merged briefing | done |
 | **M5** Gateway + agents | `conversations/` (short + long), `profile/personas.json`, `vocabulary.json`, `feedback-samples.json` | preferences stated early survive shortening; "the report" ambiguity; rated replies | planned with M5 (no live LLM in tests) | planned |
 | **M6** RAG | `documents/`, `documents-catalog.json`, `files/` | versions (charter v1/v2, leave policy 2025/2026), `-copy` duplicates, contradictions, unanswerable questions, folders that must stay out | own question set built from seed facts | planned |
 | **M7** LangGraph + memory | `meeting-transcripts/` (7), `mail/threads/`, `brand/` | commitments without dates, owners who change, trends across weekly syncs, house style | planned with M7 | planned |

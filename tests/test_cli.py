@@ -1,3 +1,5 @@
+import re
+
 from assistant.cli import main
 
 
@@ -16,7 +18,8 @@ def test_check_shows_values_sources_and_hides_secrets(tmp_path, capsys):
     assert code == 0
     assert "log_level" in out and "WARNING" in out and "config file" in out
     assert "data_dir" in out and "override" in out
-    assert "anthropic_api_key  not set" in out
+    assert re.search(r"anthropic_api_key\s+not set", out)
+    assert re.search(r"job_retry_base_seconds\s+30\s", out)          # long names still line up
 
 
 def test_typo_gives_clear_error_and_exit_code_1(tmp_path, capsys):
@@ -57,7 +60,7 @@ def test_db_commands_create_upgrade_and_report(tmp_path, capsys):
 
     assert run_cli(tmp_path, "db", "upgrade") == 0
     run_cli(tmp_path, "db", "status")
-    assert "version  : 0003" in capsys.readouterr().out
+    assert "version  : 0004" in capsys.readouterr().out
 
     assert run_cli(tmp_path, "db", "downgrade", "0001") == 0
     assert "now at 0001" in capsys.readouterr().out

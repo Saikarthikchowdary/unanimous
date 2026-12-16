@@ -100,11 +100,35 @@ Invoke-RestMethod http://127.0.0.1:8765/api/v2/tasks -Headers $h -Method Post -C
 ```
 Rules and reasons: `docs/m3-design.md`.
 
+## Background work, reminders, uploads and live updates (M4)
+
+`assistant serve` also runs the background workers and the scheduler.
+
+* **See everything at once:** `GET /api/v2/activity` (what runs, waits and fails; next reminders;
+  uploads; unread notifications), then live updates from `GET /api/v2/feed` (Server-Sent Events)
+  or the WebSocket `ws://127.0.0.1:8765/api/v2/ws` (send `{"type":"auth","token":"..."}` first).
+* **Jobs:** `GET /api/v2/jobs`, `GET /api/v2/jobs/{id}` (every attempt and its error),
+  `POST .../cancel`, `POST .../retry`. `GET /api/v2/jobs/kinds` shows each kind's priority, limit and
+  what happens to work missed while the computer was off (run late, merged, or dropped).
+* **Reminders:** `POST /api/v2/reminders {"title": "Call the bank", "when": "Monday at 7am"}`
+  (or `"at"`, optional `"repeat": "FREQ=DAILY"`, `"floating": true` to follow you when you travel).
+  **Briefing:** `PUT /api/v2/briefing/schedule {"time": "07:30"}`; it waits in
+  `GET /api/v2/notifications`. `GET /api/v2/briefing/stream` sends it word by word.
+* **Uploads:** `POST /api/v2/uploads`, then `PUT` pieces with `Content-Range`; after a dropped
+  connection `GET /api/v2/uploads/{id}` says where to continue. The content is checked before the
+  file enters the workspace, and an existing file is never replaced.
+* **Long imports:** `POST /api/v2/imports/calendar {"workspace": "work", "path": "partner.ics"}`
+  can be cancelled and later retried; it continues where it stopped.
+
+Rules and reasons: `docs/m4-design.md`.
+
 ## Demonstrations
 
 ```powershell
 python scripts/demo_m2.py     # Marcus's year: upgrade, history/restore, search, merge/conflict, delete, retention
 python scripts/demo_m3.py     # Aisha: token, retries, weekly meeting + clock change, clash, stale tab, folders, hooks, v1
+python scripts/demo_m4.py     # Lena: stopped answer, flaky upload, disguised file, cancelled import, weekend away
+python scripts/process_vs_thread.py   # why heavy pure-Python steps belong in another process
 ```
 Demos use a temporary folder and never touch your `data/`.
 
@@ -153,10 +177,14 @@ read. See `docs/seed-tests.md` for what each milestone tests with the seed.
 ```
 src/assistant/   settings.py, logging_setup.py, observability.py, redact.py, domain.py, bootstrap.py, cli.py, seed.py
                  boundary.py (workspaces), recurrence.py, ics.py, timephrases.py, hooks.py
+                 M4: clock.py, progress.py (live feed), cache.py, filecheck.py (upload content check)
   storage/       db.py, models.py, repository.py, search.py, retention.py, migrate.py, migrations/,
-                 idempotency.py, hooklog.py
+                 idempotency.py, hooklog.py; M4: jobs.py (queue), schedules.py (+ notifications), uploads.py
+  jobs/          M4: kinds.py, handlers.py, worker.py (work limiter), scheduler.py, system.py, context.py
   services/      tasks.py, calendar.py, notes.py, files.py, records.py, container.py, errors.py
+                 M4: schedules.py (reminders, briefing), briefing.py, uploads.py
   api/           FastAPI app: __init__.py (create_app), routes/, schemas.py, errors.py, security.py, versions.py
+                 M4: streams.py (SSE, WebSocket), routes/background.py
 scripts/         demonstration scripts
 tests/           pytest tests (+ fixtures/, seed/ = real seed data tests)
 docs/            per-milestone plan and design notes, gap log

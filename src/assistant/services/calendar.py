@@ -36,6 +36,7 @@ def _moment(value):
 
 class CalendarService(RecordService):
     kind = "event"
+    cache = None                 # M4: a ResultCache, set by build_services
 
     # ---------- checks before every write ----------
 
@@ -73,14 +74,24 @@ class CalendarService(RecordService):
 
     def occurrences(self, start: datetime, end: datetime, event_id: str | None = None) -> list[dict]:
         start, end = _moment(start).astimezone(UTC), _moment(end).astimezone(UTC)
-        events = [self.get(event_id)] if event_id else self._all_events()
-        found = []
-        try:
-            for event in events:
-                found.extend(recurrence.occurrences(event, start, end))
-        except RecurrenceError as exc:
-            raise InvalidInput(str(exc)) from None
-        return sorted(found, key=lambda o: o["start_at"])
+
+        def work_out():
+            events = [self.get(event_id)] if event_id else self._all_events()
+            found = []
+            try:
+                for event in events:
+                    found.extend(recurrence.occurrences(event, start, end))
+            except RecurrenceError as exc:
+                raise InvalidInput(str(exc)) from None
+            return sorted(found, key=lambda o: o["start_at"])
+
+        if self.cache is None:
+            return work_out()
+        # M4: expanding every repeating event is the slow part of reading the calendar. The answer is
+        # reused only while the events table is exactly as it was (see assistant/cache.py).
+        found = self.cache.get_or_compute(("occurrences", start, end, event_id),
+                                          lambda: self.store.fingerprint("events"), work_out)
+        return [dict(o) for o in found]
 
     def clashes(self, start: datetime, end: datetime) -> list[dict]:
         return recurrence.find_clashes(self.occurrences(start, end))
@@ -123,16 +134,22 @@ class CalendarService(RecordService):
         events, problems = ics.parse_ics(text)
         report = {"created": 0, "already_there": 0, "problems": problems}
         for uid, values in events:
-            record_id = uuid.uuid5(uuid.NAMESPACE_URL, f"ics:{uid}").hex
-            try:
-                self.repo.get(record_id, include_deleted=True)
-                report["already_there"] += 1
-                continue
-            except NotFoundError:
-                pass                                          # new: create it below
-            try:
-                self.create(values, actor=actor, record_id=record_id)
-                report["created"] += 1
-            except InvalidInput as exc:
-                problems.append(f"event {uid}: {exc.message}")
+            self.import_ics_event(uid, values, report, actor)
         return report
+
+    def import_ics_event(self, uid: str, values: dict, report: dict, actor: str = "import") -> None:
+        """Import one parsed VEVENT into `report` (created / already_there / problems). Safe to repeat:
+        the UID gives a stable id. Long imports (M4 job) call this one event at a time, so they can
+        stop between events and resume where they were."""
+        record_id = uuid.uuid5(uuid.NAMESPACE_URL, f"ics:{uid}").hex
+        try:
+            self.repo.get(record_id, include_deleted=True)
+            report["already_there"] += 1
+            return
+        except NotFoundError:
+            pass                                              # new: create it below
+        try:
+            self.create(values, actor=actor, record_id=record_id)
+            report["created"] += 1
+        except InvalidInput as exc:
+            report["problems"].append(f"event {uid}: {exc.message}")

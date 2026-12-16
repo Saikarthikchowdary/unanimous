@@ -14,9 +14,14 @@ How a script is told (rules, also in docs/m3-design.md):
 * Scripts run in the background, so a slow script never slows down the request that caused it.
 * Every delivery is written down first (status "pending"), then marked "delivered" or "failed"
   with the exit code and the end of the error output. GET /api/v2/hooks/deliveries shows them.
+* The delivery's number is in ASSISTANT_DELIVERY_ID, so a script can notice a repeat.
 * Hooks can only be configured in config.toml, never through the API, so nobody on the API can
   make the assistant run a program.
-* M3 tries each delivery once. From M4 failed deliveries go through the job queue and are retried.
+* M4: when the app runs (`assistant serve`) each delivery is a job on the queue (kind hook.deliver).
+  A script that fails is tried again after a growing wait (status "retrying"); after the last
+  attempt the delivery is "failed" and the job is dead (shown to the user, retried only by hand).
+  Because a job may run twice (the app stopped half-way), a script can be told the same event
+  twice - the same ASSISTANT_DELIVERY_ID tells it so. Tests and demos deliver at once, in order.
 """
 
 import json
@@ -39,9 +44,11 @@ def matches(pattern: str, event: str) -> bool:
     return pattern == event or pattern == "*" or (pattern.endswith("*") and event.startswith(pattern[:-1]))
 
 
-def script_environment(event: str) -> dict:
+def script_environment(event: str, delivery_id: int | None = None) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in _SECRET_ENV and not is_sensitive_name(k)}
     env["ASSISTANT_EVENT"] = event
+    if delivery_id is not None:
+        env["ASSISTANT_DELIVERY_ID"] = str(delivery_id)
     return env
 
 
@@ -54,13 +61,20 @@ def _jsonable(value):
 
 
 class HookDispatcher:
-    def __init__(self, hooks: list[HookConfig], log, background: bool = True):
+    def __init__(self, hooks: list[HookConfig], log, background: bool = True, enqueue=None):
+        """enqueue: M4, a function(delivery_id, hook_name) that puts a delivery on the job queue.
+        Without it: background=True runs scripts in two threads (M3), False runs them at once."""
         self.hooks = list(hooks)
         self.log = log
-        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hook") if background else None
+        self.enqueue = enqueue
+        self._pool = (ThreadPoolExecutor(max_workers=2, thread_name_prefix="hook")
+                      if background and enqueue is None else None)
 
     def describe(self) -> list[dict]:
         return [{"name": h.name, "events": h.events, "timeout_seconds": h.timeout_seconds} for h in self.hooks]
+
+    def find(self, name: str | None) -> HookConfig | None:
+        return next((hook for hook in self.hooks if hook.name == name), None)
 
     def notify(self, event: str, record: dict) -> list[int]:
         """Record and start a delivery for every hook that wants this event."""
@@ -71,13 +85,31 @@ class HookDispatcher:
                 continue
             delivery_id = self.log.add(hook.name, event, payload)
             delivery_ids.append(delivery_id)
-            if self._pool is None:
+            if self.enqueue is not None:
+                self.enqueue(delivery_id, hook.name)
+            elif self._pool is None:
                 self._deliver(hook, delivery_id, payload)
             else:
                 self._pool.submit(self._deliver, hook, delivery_id, payload)
         return delivery_ids
 
     def _deliver(self, hook: HookConfig, delivery_id: int, payload: dict) -> None:
+        """M3 path: one try."""
+        status, exit_code, error = self._run(hook, delivery_id, payload)
+        self.log.finish(delivery_id, status, exit_code, error)
+
+    def run_delivery(self, hook_name: str, delivery_id: int, final: bool) -> tuple[bool, int | None, str | None]:
+        """M4 path (the hook.deliver job): one try; the queue decides about the next one.
+        Returns (delivered, exit code, error)."""
+        hook = self.find(hook_name)
+        payload = self.log.get(delivery_id)["payload"]
+        status, exit_code, error = self._run(hook, delivery_id, payload)
+        if status != "delivered" and not final:
+            status = "retrying"
+        self.log.finish(delivery_id, status, exit_code, error)
+        return status == "delivered", exit_code, error
+
+    def _run(self, hook: HookConfig, delivery_id: int, payload: dict) -> tuple[str, int | None, str | None]:
         event = payload["event"]
         status, exit_code, error = "failed", None, None
         try:
@@ -86,7 +118,7 @@ class HookDispatcher:
                     result = subprocess.run(
                         hook.command, input=json.dumps(payload, ensure_ascii=False), text=True,
                         encoding="utf-8", capture_output=True, timeout=hook.timeout_seconds,
-                        env=script_environment(event), shell=False,
+                        env=script_environment(event, delivery_id), shell=False,
                     )
                     exit_code = result.returncode
                     extra["exit_code"] = exit_code
@@ -104,7 +136,7 @@ class HookDispatcher:
             error = error or "unexpected error"
         if status == "failed":
             logger.warning("hook %s (%s) failed: %s", hook.name, event, error)
-        self.log.finish(delivery_id, status, exit_code, error)
+        return status, exit_code, error
 
     def close(self) -> None:
         if self._pool is not None:

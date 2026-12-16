@@ -18,7 +18,7 @@ def test_new_database_is_created_at_the_latest_version(tmp_path):
     db = tmp_path / "a.db"
     backup = migrate.upgrade(db, tmp_path / "backups")
     assert backup is None                                    # nothing to back up yet
-    assert migrate.current_revision(db) == migrate.head_revision() == "0003"
+    assert migrate.current_revision(db) == migrate.head_revision() == "0004"
 
 
 def test_migrated_schema_matches_the_models(tmp_path):

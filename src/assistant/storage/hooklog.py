@@ -4,6 +4,7 @@ from sqlalchemy import delete, select
 
 from assistant.domain import utc_now
 from assistant.storage.db import Database
+from assistant.storage.errors import NotFoundError
 from assistant.storage.models import HookDelivery
 
 
@@ -27,6 +28,13 @@ class HookLog:
             row = session.get(HookDelivery, delivery_id)
             if row is not None:
                 row.status, row.exit_code, row.error, row.finished_at = status, exit_code, error, utc_now()
+
+    def get(self, delivery_id: int) -> dict:
+        with self.db.session() as session:
+            row = session.get(HookDelivery, delivery_id)
+            if row is None:
+                raise NotFoundError("hook delivery", str(delivery_id))
+            return _as_dict(row)
 
     def recent(self, hook: str | None = None, limit: int = 50) -> list[dict]:
         query = select(HookDelivery).order_by(HookDelivery.id.desc()).limit(limit)

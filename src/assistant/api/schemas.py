@@ -271,3 +271,137 @@ class HookDeliveryRead(BaseModel):
     error: str | None
     created_at: datetime
     finished_at: datetime | None
+
+
+# ---------- M4: background jobs ----------
+
+class JobAttemptRead(BaseModel):
+    attempt: int
+    started_at: datetime
+    finished_at: datetime | None
+    outcome: str | None
+    error: str | None
+    duration_ms: float | None
+
+
+class JobRead(BaseModel):
+    id: int
+    kind: str
+    status: str = Field(description="queued, running, succeeded, dead, cancelled or dropped")
+    priority: int
+    attempts: int
+    max_attempts: int
+    run_at: datetime = Field(description="not before this time (later after a failure: the retry wait)")
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    cancel_requested: bool
+    progress: dict | None
+    result: dict | None
+    last_error: str | None
+    note: str | None = Field(description="why it waits, was dropped or stopped, in plain words")
+    schedule_id: str | None
+    payload: dict
+    attempt_log: list[JobAttemptRead] | None = None
+
+
+class JobKindRead(BaseModel):
+    kind: str
+    description: str
+    priority: int
+    max_attempts: int | None
+    concurrency: int | None
+    missed_once: str
+    missed_repeating: str
+    why: str
+    paused: bool
+    running: int
+
+
+class CalendarImportStart(Strict):
+    workspace: str
+    path: str = Field(min_length=1, description="a .ics file inside the workspace")
+    pace_ms: int = Field(default=0, ge=0, le=1000, description="slow down on purpose (demonstrations)")
+
+
+# ---------- M4: reminders, briefing, notifications ----------
+
+class ReminderCreate(Strict):
+    title: str = Field(min_length=1, max_length=300)
+    at: AwareDatetime | None = Field(default=None, description="when; give this or 'when'")
+    when: str | None = Field(default=None, max_length=200, description="words, e.g. 'Monday at 7am'")
+    repeat: str | None = Field(default=None, max_length=500, description="RRULE, e.g. FREQ=WEEKLY;BYDAY=MO")
+    timezone: str | None = Field(default=None, description="fixed zone (default: the timezone setting)")
+    floating: bool = Field(default=False, description="true = follow the timezone setting when travelling")
+    note: str = Field(default="", max_length=2000)
+
+
+class ScheduleRead(BaseModel):
+    id: str
+    type: str
+    kind: str
+    title: str
+    start_local: str
+    timezone: str | None
+    floating: bool
+    zone_now: str
+    rule: str | None
+    enabled: bool
+    next_run_at: datetime | None
+    next_run_local: str | None
+    last_run_at: datetime | None
+    last_occurrence: str | None
+    fired_count: int
+    created_at: datetime
+
+
+class BriefingScheduleSet(Strict):
+    time: str = Field(default="07:30", pattern=r"^\d{1,2}:\d{2}$")
+    timezone: str | None = Field(default=None, description="leave out = floating (follows you when travelling)")
+
+
+class NotificationRead(BaseModel):
+    id: int
+    kind: str
+    title: str
+    body: str
+    data: dict
+    due_at: datetime | None
+    late_seconds: int | None
+    schedule_id: str | None
+    job_id: int | None
+    created_at: datetime
+    read_at: datetime | None
+
+
+# ---------- M4: uploads ----------
+
+class UploadStart(Strict):
+    filename: str = Field(min_length=1, max_length=255)
+    size: int = Field(ge=0, description="total bytes")
+    workspace: str
+    folder: str = Field(default="", description="folder inside the workspace ('' = its top)")
+    sha256: str | None = Field(default=None, description="optional: checked when the last piece arrives")
+    action: str = Field(default="store", description="store, or import_calendar (.ics only)")
+
+
+class UploadRead(BaseModel):
+    id: str
+    filename: str
+    size: int
+    received: int
+    next_offset: int | None = Field(description="send the next piece from here (null when not receiving)")
+    remaining: int
+    max_chunk_bytes: int
+    status: str = Field(description="receiving, checking, stored, rejected, cancelled or expired")
+    workspace: str
+    folder: str
+    action: str
+    detected: str | None
+    reason: str | None
+    notes: list[str]
+    stored_path: str | None
+    sha256: str | None
+    job_id: int | None
+    created_at: datetime
+    expires_at: datetime

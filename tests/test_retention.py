@@ -107,3 +107,21 @@ def test_rules_can_be_read_in_plain_words():
     text = retention.describe_rules(365, 30)
     assert "Finished or cancelled tasks go to the trash 365 days" in text
     assert "deleted for good after 30 days" in text
+
+
+def test_old_finished_work_goes_but_waiting_work_and_unread_notifications_stay(store):
+    """Rules 8-11 (M4)."""
+    long_ago = utc_now() - timedelta(days=400)
+    done, _ = store.jobs.enqueue("t.done", {}, now=long_ago)
+    store.jobs.claim("w", long_ago, 60)
+    store.jobs.succeed(done["id"], "w", long_ago)
+    waiting, _ = store.jobs.enqueue("t.wait", {}, now=long_ago, run_at=long_ago)
+    read = store.notifications.add("reminder", "seen", now=long_ago)
+    store.notifications.mark_read(read["id"], long_ago)
+    unread = store.notifications.add("reminder", "not seen yet", now=long_ago)
+    counts = retention.apply(store, utc_now(), **RULES)
+    assert counts["jobs_removed"] == 1 and counts["notifications_removed"] == 1
+    assert store.jobs.get(waiting["id"])["status"] == "queued"
+    assert [n["id"] for n in store.notifications.list_items()[0]] == [unread["id"]]
+    text = retention.describe_rules(365, 30)
+    assert "Waiting or running work is never removed" in text and "Unread ones stay" in text

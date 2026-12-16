@@ -23,6 +23,8 @@ class SettingsError(Exception):
 HOOK_EVENTS = {
     "task.created", "task.updated", "task.completed", "task.reopened", "task.deleted", "task.undeleted",
     "event.created", "event.updated", "event.deleted", "event.undeleted", "event.occurrence_changed",
+    # M4: things that happen in the background
+    "reminder.due", "briefing.ready", "job.dead",
 }
 _NAME_PATTERN = r"^[A-Za-z0-9_-]{1,40}$"
 
@@ -69,6 +71,15 @@ class Settings(BaseModel):
     hooks: list[HookConfig] = []
     rate_limit_per_minute: int = Field(default=300, ge=1, le=100_000)
     max_request_kb: int = Field(default=1024, ge=1, le=102_400)
+    # --- M4: background jobs, uploads ---
+    job_workers: int = Field(default=2, ge=1, le=16)              # background jobs running at once
+    job_max_attempts: int = Field(default=5, ge=1, le=20)         # then the job is "dead"
+    job_retry_base_seconds: int = Field(default=30, ge=1, le=3600)  # first wait; doubles each time
+    job_retry_max_seconds: int = Field(default=3600, ge=1, le=86_400)
+    job_lease_seconds: int = Field(default=60, ge=10, le=3600)    # a job not heard from this long was interrupted
+    scheduler_tick_seconds: int = Field(default=5, ge=1, le=60)
+    max_upload_mb: int = Field(default=200, ge=1, le=10_240)
+    upload_expiry_hours: int = Field(default=24, ge=1, le=720)     # unfinished uploads are removed after this
     api_token: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
 
@@ -111,7 +122,9 @@ class Settings(BaseModel):
         return self.data_dir / "backups"
 
 
-LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days", "rate_limit_per_minute", "max_request_kb"}
+LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days", "rate_limit_per_minute", "max_request_kb",
+                 "job_workers", "job_max_attempts", "job_retry_base_seconds", "job_retry_max_seconds",
+                 "max_upload_mb", "upload_expiry_hours"}
 SECRET_SETTINGS = {"api_token", "anthropic_api_key"}
 
 ENV_NAMES = {name: f"ASSISTANT_{name.upper()}" for name in Settings.model_fields}

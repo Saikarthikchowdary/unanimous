@@ -30,7 +30,25 @@ port = 8765
 rate_limit_per_minute = 300
 
 # Largest request body in KB before "413 Payload Too Large". Changes apply LIVE.
+# (M4: this is also the largest piece of an upload.)
 max_request_kb = 1024
+
+# ---------------- Background jobs and uploads (M4) ----------------
+# Background jobs running at the same time (1-16). Your own requests never wait for these. LIVE.
+job_workers = 2
+# Tries before a failing job is "dead" (kept and shown; retried only by you). LIVE.
+job_max_attempts = 5
+# Wait after the first failure, in seconds; it doubles each time, up to the maximum. LIVE.
+job_retry_base_seconds = 30
+job_retry_max_seconds = 3600
+# A running job not heard from for this long was interrupted and is picked up again. RESTART needed.
+job_lease_seconds = 60
+# How often the scheduler looks for reminders and other scheduled work, in seconds. RESTART needed.
+scheduler_tick_seconds = 5
+# Largest file you can upload, in MB. LIVE.
+max_upload_mb = 200
+# Uploads that never finish are removed after this many hours. LIVE.
+upload_expiry_hours = 24
 
 # The ONLY folders the assistant may touch (list, read, write). Nothing else, ever. RESTART needed.
 # Use single quotes on Windows. Files whose name starts with "." are treated as outside.
@@ -39,7 +57,9 @@ max_request_kb = 1024
 
 # Local scripts to tell when tasks or events change. The event arrives as JSON on standard input.
 # Events: task.created/updated/completed/reopened/deleted/undeleted,
-#         event.created/updated/deleted/undeleted/occurrence_changed   ("task.*" and "*" work too)
+#         event.created/updated/deleted/undeleted/occurrence_changed,
+#         reminder.due, briefing.ready, job.dead (M4)                 ("task.*" and "*" work too)
+# M4: a failing script is tried again later (see GET /api/v2/hooks/deliveries).
 # RESTART needed. Uncomment to use:
 # [[hooks]]
 # name = "on-task-done"

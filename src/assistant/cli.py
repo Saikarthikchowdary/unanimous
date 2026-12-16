@@ -9,7 +9,8 @@
     assistant seed check                 is seed_dir pointing at a complete seed folder?
     assistant seed import [--old-todo]   load seed notes, tasks, events, conversations (safe to repeat)
     assistant token                      print a new random API token to put in .env
-    assistant serve                      start the local API on 127.0.0.1 (docs at /docs)
+    assistant serve                      start the local API on 127.0.0.1 (docs at /docs), with the
+                                         background workers and the scheduler (M4)
     assistant --set log_level=DEBUG ...  override any non-secret setting for this run only
 """
 
@@ -69,12 +70,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_check(settings, sources) -> int:
-    print(f"{'setting':<18} {'value':<28} {'from':<22} applies")
+    width = max(len(name) for name in Settings.model_fields)
+    print(f"{'setting':<{width}} {'value':<28} {'from':<22} applies")
     for name in Settings.model_fields:
         value = getattr(settings, name)
         shown = ("set" if value is not None else "not set") if name in SECRET_SETTINGS else str(value)
         applies = "live" if name in LIVE_SETTINGS else "after restart"
-        print(f"{name:<18} {shown:<28} {sources[name]:<22} {applies}")
+        print(f"{name:<{width}} {shown:<28} {sources[name]:<22} {applies}")
     print()
     print(f"data folder : {settings.data_dir.resolve()}")
     print(f"seed data   : {seed_status_line(settings.seed_dir)}")
@@ -214,13 +216,18 @@ def cmd_serve(settings) -> int:
     from assistant.settings import get_settings
 
     store = open_data(settings)
-    services = build_services(settings, store)
+    services = build_services(settings, store, settings_provider=get_settings)
     app = create_app(services, get_settings, settings.api_token.get_secret_value())
+    services.schedules.ensure_maintenance()             # nightly clean-up (retention, expired uploads)
+    services.jobs.start()                               # workers + scheduler, in their own threads
     missing = [w["name"] for w in services.boundary.describe() if not w["available"]]
     if missing:
         print(f"warning: workspace folder(s) not found: {missing}", file=sys.stderr)
     print(f"Local API on http://{settings.host}:{settings.port}  (docs: http://{settings.host}:{settings.port}/docs)")
     print(f"Run id {observability.current_run_id()} - requests are recorded in {settings.runs_dir.resolve()}")
+    counts = store.jobs.counts(services.clock.now())
+    print(f"Background work: {settings.job_workers} worker(s); {counts['queued']} job(s) waiting, "
+          f"{counts['dead']} failing (GET /api/v2/activity)")
     try:
         uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False,
                     server_header=False)
