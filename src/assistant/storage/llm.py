@@ -207,7 +207,8 @@ class LLMStore:
         if until is not None:
             query = query.where(LLMAttempt.started_at < until)
         groups: dict = defaultdict(lambda: {"cost": Decimal(0), "attempts": 0, "failed_attempts": 0,
-                                            "requests": set(), "input_tokens": 0, "output_tokens": 0,
+                                            "skipped_attempts": 0, "requests": set(), "failed_requests": set(),
+                                            "input_tokens": 0, "output_tokens": 0,
                                             "cache_read_tokens": 0, "cache_write_tokens": 0})
         total = groups["__total__"]
         with self.db.session() as session:
@@ -223,13 +224,17 @@ class LLMStore:
                     bucket["cost"] += Decimal(attempt.cost_usd)
                     bucket["attempts"] += 1
                     bucket["failed_attempts"] += attempt.status == "failed"
+                    bucket["skipped_attempts"] += attempt.status == "skipped"
                     bucket["requests"].add(request.id)
+                    if request.status == "failed":
+                        bucket["failed_requests"].add(request.id)
                     for field in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"):
                         bucket[field] += getattr(attempt, field)
 
         def shown(bucket: dict) -> dict:
-            return {**{k: v for k, v in bucket.items() if k not in ("cost", "requests")},
-                    "cost_usd": money(bucket["cost"]), "requests": len(bucket["requests"])}
+            return {**{k: v for k, v in bucket.items() if k not in ("cost", "requests", "failed_requests")},
+                    "cost_usd": money(bucket["cost"]), "requests": len(bucket["requests"]),
+                    "failed_requests": len(bucket["failed_requests"])}
 
         total = groups.pop("__total__")
         rows = sorted(({group_by: k, **shown(v)} for k, v in groups.items()),

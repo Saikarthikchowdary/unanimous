@@ -266,11 +266,13 @@ def cmd_llm(settings, args) -> int:
                     print("   -", reason)
             return 0
         report = store.llm.usage(since, None, args.by, zone)
-        print(f"total ${report['total_cost_usd']}: {report['requests']} request(s), {report['attempts']} tr(ies), "
-              f"{report['failed_attempts']} failed; tokens {report['input_tokens']} in / {report['output_tokens']} out")
+        print(f"total ${report['total_cost_usd']}: {report['requests']} request(s) "
+              f"({report['failed_requests']} failed), {report['attempts']} tr(ies) "
+              f"({report['failed_attempts']} failed, {report['skipped_attempts']} skipped); "
+              f"tokens {report['input_tokens']} in / {report['output_tokens']} out")
         for row in report["groups"]:
             print(f"  {str(row[args.by]):<24} ${row['cost_usd']:<12} {row['requests']} request(s), "
-                  f"{row['failed_attempts']} failed tr(ies)")
+                  f"{row['attempts']} tr(ies): {row['failed_attempts']} failed, {row['skipped_attempts']} skipped")
         return 0
     finally:
         services.close()
