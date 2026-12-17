@@ -9,6 +9,9 @@
 | import.calendar   | low      | (not scheduled) one at a time, resumes where it stopped           |
 | knowledge.index   | low      | (not scheduled) one at a time, resumes after the last finished file |
 | maintenance.daily | low      | dropped: cleaning up three times in a row does nothing extra      |
+| workflow.run      | normal   | (not scheduled) a waiting run runs; it continues from its last step |
+| memory.learn      | low      | (not scheduled) learns from a conversation's new messages only    |
+| memory.tidy       | low      | dropped: only the newest clean-up matters                         |
 
 Every handler is safe to run twice (work is done AT LEAST once, see storage/jobs.py):
 a reminder looks for the notification it already made, an import skips events it already has,
@@ -181,7 +184,38 @@ def maintenance(ctx) -> dict:
     counts = retention.apply(ctx.store, now, settings.retention_days, settings.trash_days,
                              runs_dir=settings.runs_dir)
     counts["uploads_expired"] = ctx.services.uploads.expire(now)
+    try:                                               # M7: the long-term memory is tidied every night too
+        tidy = ctx.services.memories.tidy()
+        counts["memory"] = {k: len(v) for k, v in tidy.items() if isinstance(v, list)}
+    except Exception as exc:                           # noqa: BLE001 - retention must not fail because of it
+        counts["memory"] = f"not tidied: {exc}"
     return counts
+
+
+# ---------------- M7: multi-step runs and long-term memory ----------------
+
+def run_workflow(ctx) -> dict:
+    """One run of a multi-step assistant (meeting, presentation, email): see workflows/runtime.py."""
+    return ctx.services.runs.execute(ctx)
+
+
+def _memory_job(ctx, work):
+    from assistant.workflows.common import StepError
+
+    try:
+        return work()
+    except StepError as exc:
+        if exc.temporary:
+            raise RuntimeError(exc.message) from None          # tried again later
+        raise PermanentJobError(exc.message) from None
+
+
+def learn_memory(ctx) -> dict:
+    return _memory_job(ctx, lambda: ctx.services.memories.learn(ctx.payload["conversation_id"]))
+
+
+def tidy_memory(ctx) -> dict:
+    return _memory_job(ctx, ctx.services.memories.tidy)
 
 
 def build_registry() -> Registry:
@@ -205,6 +239,15 @@ def build_registry() -> Registry:
         JobKind("knowledge.index", index_documents, "index a document folder (only what changed; resumes)",
                 priority=LOW, max_attempts=3, concurrency=1, missed=RUN_LATE,
                 why="never scheduled; one indexing run at a time so the user's own work comes first"),
+        JobKind("workflow.run", run_workflow, "run a multi-step assistant (meeting, presentation, email)",
+                priority=NORMAL, max_attempts=4, concurrency=2, missed=RUN_LATE,
+                why="never scheduled; a waiting or interrupted run still runs and continues from its last step"),
+        JobKind("memory.learn", learn_memory, "learn lasting facts about the user from a conversation",
+                priority=LOW, max_attempts=3, concurrency=1, missed=RUN_LATE,
+                why="never scheduled; it reads only the messages it has not read yet"),
+        JobKind("memory.tidy", tidy_memory, "merge, expire and settle remembered facts; flag what documents contradict",
+                priority=LOW, max_attempts=2, concurrency=1, missed=DROP,
+                why="only the newest clean-up matters; missed ones are written down as dropped"),
         JobKind("maintenance.daily", maintenance, "apply the retention rules, remove expired uploads",
                 priority=LOW, max_attempts=2, concurrency=1, missed=DROP,
                 why="only the newest clean-up matters; missed ones are written down as dropped"),

@@ -1,0 +1,57 @@
+{#- A deck: a title slide, content slides, an optional closing slide, keyboard navigation and
+    printing one slide per page. A theme extends this and only restyles it. -#}
+{% extends "base.html.j2" %}
+{% block styles %}
+.slide { width: 960px; height: 540px; margin: 24px auto; padding: 48px 64px; background: var(--background);
+         position: relative; overflow: hidden; page-break-after: always; }
+.slide h1, .slide h2 { font-family: var(--heading-font); color: var(--primary); margin: 0 0 24px; }
+.slide ul { margin: 0; padding-left: 1.2em; font-size: 22px; line-height: 1.45; }
+.slide .notes { display: none; }
+.slide .sources { position: absolute; left: 64px; bottom: 18px; font-size: 11px; color: var(--muted); }
+.slide .footer { position: absolute; right: 64px; bottom: 18px; font-size: 11px; color: var(--muted); }
+.slide .chart { float: right; width: 400px; margin-left: 24px; }
+.logo { position: absolute; top: 18px; right: 24px; max-height: 40px; max-width: 160px; font-weight: bold;
+        color: var(--muted); }
+@media print { html, body { background: none; } .slide { margin: 0; box-shadow: none; } }
+{% block theme_styles %}{% endblock %}
+{% endblock %}
+{% block body %}
+<section class="slide title-slide" id="slide-0">
+  {{ title_image | safe }}
+  <div class="title-text">
+    <h1>{{ deck.title }}</h1>
+    {% if deck.subtitle %}<p class="subtitle">{{ deck.subtitle }}</p>{% endif %}
+  </div>
+  {% include "logo.html.j2" %}
+</section>
+{% for slide in deck.slides %}
+<section class="slide" id="slide-{{ loop.index }}">
+  {% include "logo.html.j2" %}
+  <h2>{{ slide.heading }}</h2>
+  {% if slide.chart_svg %}<div class="chart">{{ slide.chart_svg | safe }}</div>{% endif %}
+  <ul>{% for bullet in slide.bullets %}<li>{{ bullet }}</li>{% endfor %}</ul>
+  {% if slide.notes %}<aside class="notes">{{ slide.notes }}</aside>{% endif %}
+  {% if slide.sources %}<div class="sources">Sources: {{ slide.sources | join("; ") }}</div>{% endif %}
+  {% if brand.footer %}<div class="footer">{{ brand.footer }}</div>{% endif %}
+</section>
+{% endfor %}
+{% if brand.rules.closing_slide %}
+<section class="slide closing-slide" id="slide-end">
+  {% include "logo.html.j2" %}
+  <h1>Questions</h1>
+  <p class="subtitle">{{ deck.title }}</p>
+</section>
+{% endif %}
+{% endblock %}
+{% block script %}
+<script>
+/* arrow keys / page keys move between slides; nothing is fetched */
+document.addEventListener("keydown", function (e) {
+  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  var y = window.scrollY + 10, i = slides.findIndex(function (s) { return s.offsetTop + s.offsetHeight > y; });
+  if (["ArrowRight", "PageDown", " "].indexOf(e.key) >= 0) { i = Math.min(slides.length - 1, i + 1); }
+  else if (["ArrowLeft", "PageUp"].indexOf(e.key) >= 0) { i = Math.max(0, i - 1); } else { return; }
+  e.preventDefault(); slides[i].scrollIntoView({behavior: "smooth"});
+});
+</script>
+{% endblock %}

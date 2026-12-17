@@ -22,6 +22,7 @@ from assistant.api.docs_page import DOCS_CSP, DOCS_HTML
 from assistant.api.routes.background import build_background_router
 from assistant.api.routes.llm import build_llm_router
 from assistant.api.routes.knowledge import build_knowledge_router
+from assistant.api.routes.workflows import build_workflow_router
 from assistant.api.routes.v import build_router
 from assistant.api.security import BodySizeLimit, RateLimiter, host_is_local, raise_if_rate_limited
 from assistant.api.streams import install_websocket
@@ -44,6 +45,9 @@ API_DESCRIPTION = """Local API of the desktop assistant. Runs only on this compu
 * **Documents (M6):** `/api/v2/knowledge/*` - choose folders to index (a background job), search them
   (keyword + meaning, re-ranked, every rank explained), contradictions, index health, quality score.
   Ask with `POST /api/v2/assistants/documents|research|tables/chat`: replies list their sources.
+* **Multi-step assistants (M7):** `POST /api/v2/runs` (meeting, presentation, email) runs in the
+  background; follow it on the feed (topic `run`); examine, resume, replay, branch and compare runs.
+  `/api/v2/meetings`, `/api/v2/commitments`; long-term memory with "why": `/api/v2/memories/*`.
 """
 
 
@@ -53,7 +57,7 @@ def create_app(services: Services, settings_provider, api_token: str) -> FastAPI
     if not api_token or len(api_token) < 16:
         raise ValueError("the API token must be at least 16 characters")
 
-    app = FastAPI(title="Local Assistant API", version="6.0.0", description=API_DESCRIPTION,
+    app = FastAPI(title="Local Assistant API", version="7.0.0", description=API_DESCRIPTION,
                   docs_url=None, redoc_url=None)          # our own /docs: nothing from the internet
     app.state.services = services
     app.state.settings_provider = settings_provider
@@ -66,6 +70,7 @@ def create_app(services: Services, settings_provider, api_token: str) -> FastAPI
     app.include_router(build_background_router(), prefix="/api/v2")      # M4: v2 only
     app.include_router(build_llm_router(), prefix="/api/v2")             # M5: v2 only
     app.include_router(build_knowledge_router(), prefix="/api/v2")       # M6: v2 only
+    app.include_router(build_workflow_router(), prefix="/api/v2")        # M7: v2 only
     install_websocket(app)
     app.add_middleware(BodySizeLimit, limit_bytes=lambda: settings_provider().max_request_kb * 1024)
 

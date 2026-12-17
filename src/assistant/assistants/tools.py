@@ -40,6 +40,7 @@ class ToolContext:
     actions: list = field(default_factory=list)              # made in this turn
     sources: list = field(default_factory=list)              # M6: [S1], [S2]... handed to the model
     conflicts: list = field(default_factory=list)            # M6: contradictions shown to the model
+    user_text: str = ""                                      # M7: the user's words this turn (a memory's source)
 
     @property
     def actor(self) -> str:
@@ -312,38 +313,50 @@ def memory_tools(ctx: ToolContext) -> list[StructuredTool]:
     memories = ctx.services.memories
 
     def describe_memory(memory: dict) -> str:
-        return f"{memory['id']} | {memory['category']} | {memory['content']}"
+        extra = f" | {memory['status']}" if memory["status"] != "active" else ""
+        return (f"{memory['id']} | {memory['category']} | {memory['content']} | confidence "
+                f"{memory['confidence']:.0%}{extra}")
 
-    def remember(text: str, category: str = "fact") -> str:
+    def remember(text: str, category: str = "fact", subject: str = "") -> str:
         """Remember something lasting about the user. category: fact, preference (how they like answers
         or things done), scheduling_rule (a rule about their time, e.g. 'never schedule anything on
-        Fridays'), or style:<assistant> (a preference for one assistant only)."""
+        Fridays'), or style:<assistant> (a preference for one assistant only). subject: 2-4 words naming
+        what it is about (e.g. 'home city'), so a later change replaces it."""
         text = redact_text(text.strip())                       # never remember a key
         if category == "scheduling_rule" and not rules.blocked_days(text):
             raise ToolProblem("NOT SAVED: scheduling rules must name days of the week to keep free, e.g. "
                               "'never schedule anything on Fridays'. Save other wishes as a preference.")
-        for memory in memories.active():
-            if memory["content"].strip().lower() == text.lower() and memory["category"] == category:
-                return "Already remembered."
-        saved = memories.create({"content": text, "category": category, "source": ctx.actor,
-                                 "conversation_id": ctx.conversation_id}, actor=ctx.actor)
-        ctx.record("create", "memory", saved, f"remembered ({category}): {text}")
-        return f"Remembered ({category}): {text}"
+        saved, message = memories.remember(text, category, actor=ctx.actor, conversation_id=ctx.conversation_id,
+                                           quote=ctx.user_text, subject=subject)
+        if saved is not None and message.startswith("Remembered"):
+            ctx.record("create", "memory", saved, f"remembered ({category}): {text}")
+        return message
 
-    def forget(text: str) -> str:
-        """Forget something remembered earlier (by id or words of it), e.g. when the user takes it back."""
-        items = [{**m, "title": m["content"]} for m in memories.active()]
+    def forget(text: str, for_good: bool = False) -> str:
+        """Forget something remembered earlier (by id or words of it), e.g. when the user takes it back.
+        for_good=true only when the user says they want it gone completely and never learned again."""
+        items = [{**m, "title": m["content"]} for m in memories.known()]
         current = resolve(items, text, "memory", describe_memory)
+        if for_good:
+            memories.forget(current["id"], current["version"], forever=True, actor=ctx.actor)
+            return "Forgotten for good: deleted with its history, and it will not be learned again."
         saved = memories.delete(current["id"], current["version"], actor=ctx.actor)
         ctx.record("delete", "memory", saved, f"forgot: {current['content']}", before_version=current["version"])
         return f"Forgotten: {current['content']}"
 
     def list_memories() -> str:
-        """Everything remembered about the user, with ids and categories."""
-        items = memories.active()
+        """Everything remembered about the user, with ids, categories, confidence and status."""
+        items = memories.known()
         return "\n".join(describe_memory(m) for m in items[:100]) if items else "Nothing remembered yet."
 
-    return [_tool(f) for f in (remember, forget, list_memories)]
+    def why_do_you_believe(text: str) -> str:
+        """Explain where a remembered fact came from, how sure it is and why (by id or words of it).
+        Use it when the user asks 'why do you think...' or 'where did you get that'."""
+        items = [{**m, "title": m["content"]} for m in memories.known()]
+        current = resolve(items, text, "memory", describe_memory)
+        return memories.why(current["id"])["answer"]
+
+    return [_tool(f) for f in (remember, forget, list_memories, why_do_you_believe)]
 
 
 # ---------------------------------------------------------------- undo

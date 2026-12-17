@@ -11,6 +11,7 @@ History lives in our own database (not in the agent's memory), so after a restar
 conversation is all there.
 """
 
+import logging
 import re
 import threading
 from dataclasses import dataclass
@@ -46,6 +47,8 @@ class AssistantSpec:
     description: str
     changes_data: bool
 
+
+logger = logging.getLogger(__name__)
 
 ASSISTANTS = {
     "general": AssistantSpec("general", "General chatbot: questions, writing, thinking things through.", False),
@@ -112,7 +115,8 @@ class AssistantService:
         return tools
 
     def _about_user(self, name: str) -> str:
-        memories = self.services.memories.active()
+        # M7: only facts that are active, sure enough (memory_min_confidence) and not past their end date
+        memories = self.services.memories.usable()
         sections = []
         preferences = [m["content"] for m in memories if m["category"] in ("preference", f"style:{name}")]
         if preferences:
@@ -121,9 +125,11 @@ class AssistantService:
         if scheduling:
             sections.append("The user's scheduling rules (the calendar tools enforce them):\n"
                             + "\n".join(f"- {r}" for r in scheduling))
-        facts = [m["content"] for m in memories if m["category"] == "fact"]
+        facts = [m["content"] + ("" if m["confidence"] >= 0.9 else " (inferred, not certain)")
+                 for m in memories if m["category"] == "fact"]
         if facts:
-            sections.append("What the user asked you to remember:\n" + "\n".join(f"- {f}" for f in facts[:50]))
+            sections.append("What you know about the user (ask if something seems wrong; the why_do_you_believe "
+                            "tool says where a fact came from):\n" + "\n".join(f"- {f}" for f in facts[:50]))
         return "\n\n".join(sections)
 
     def _summary(self, conversation_id: str, dropped: list[dict], turn_id: str) -> tuple[str | None, str]:
@@ -212,7 +218,8 @@ class AssistantService:
         now = self.services.clock.now().astimezone(UTC)
         previous_actions = [a for m in history if m["role"] == "assistant"
                             for a in (m.get("data") or {}).get("actions") or []]
-        tool_ctx = ToolContext(self.services, name, settings.timezone, now, conversation_id, previous_actions)
+        tool_ctx = ToolContext(self.services, name, settings.timezone, now, conversation_id, previous_actions,
+                               user_text=text)
         tools = self._tools(name, tool_ctx)
         system = self._system_prompt(name, prompt_text, summary, important, now.astimezone(zone))
         messages = []
@@ -286,6 +293,10 @@ class AssistantService:
         if self.store.llm.summary(conversation_id):
             data["summary_used"] = True
         message = self.store.conversations.add_message(conversation_id, "assistant", reply, data=data)
+        try:                                     # M7: learn lasting facts from this conversation, a little later
+            self.services.memories.queue_learning(conversation_id)
+        except Exception:                        # noqa: BLE001 - learning must never break a reply
+            logger.warning("could not queue memory learning for %s", conversation_id, exc_info=True)
         return {"conversation_id": conversation_id, "message_id": message["id"], "reply": reply,
                 "warnings": warnings, "context": explanation, **data}
 

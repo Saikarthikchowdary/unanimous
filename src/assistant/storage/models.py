@@ -130,6 +130,17 @@ class Memory(VersionedRecord, Base):
         ForeignKey("conversations.id", ondelete="SET NULL"), index=True
     )
     pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # M7: where it came from, how sure, and what happened to it (migration 0007)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", server_default="active")
+    subject: Mapped[str] = mapped_column(String(100), nullable=False, default="", server_default="")
+    source_ref: Mapped[str | None] = mapped_column(String(300))       # message / meeting / document it came from
+    source_quote: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    confidence_reason: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    valid_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    last_confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    superseded_by: Mapped[str | None] = mapped_column(String(32))
+    merged_from: Mapped[list] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
+    flags: Mapped[list] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
 
 
 class RecordHistory(Base):
@@ -556,3 +567,88 @@ class KnowledgeState(Base):
     __tablename__ = "kb_state"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+# ---------------------------------------------------------------- M7: runs, meetings, memory blocks
+
+class WorkflowRun(Base):
+    """One run of a multi-step assistant (meeting, presentation, email). Its steps are LangGraph
+    checkpoints in data/runs.db, tagged with this id; the outcome is kept here."""
+
+    __tablename__ = "wf_runs"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued", index=True)
+    mode: Mapped[str] = mapped_column(String(10), nullable=False, default="new")      # new / replay / branch
+    thread_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    parent_run_id: Mapped[str | None] = mapped_column(String(32))
+    from_checkpoint_id: Mapped[str | None] = mapped_column(String(64))
+    apply: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)         # may it change data?
+    label: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    variant: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    input: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    changes: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    output: Mapped[dict | None] = mapped_column(JSON)
+    issues: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    progress: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+    error_kind: Mapped[str | None] = mapped_column(String(20))            # temporary / permanent
+    job_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class Meeting(Base):
+    """A transcript that was analysed. The id comes from the transcript's content, so analysing the
+    same transcript again updates this row instead of adding another."""
+
+    __tablename__ = "meetings"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    held_on: Mapped[str | None] = mapped_column(String(10), index=True)       # YYYY-MM-DD
+    series: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    participants: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    source: Mapped[str] = mapped_column(Text, nullable=False, default="pasted")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    decisions: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    topics: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    statements: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    run_id: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class Commitment(Base):
+    """A promise made in a meeting ("I'll send the extract"), followed until it is closed."""
+
+    __tablename__ = "commitments"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    meeting_id: Mapped[str] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False, index=True)
+    series: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    owner: Mapped[str] = mapped_column(String(200), nullable=False)
+    said_by: Mapped[str] = mapped_column(String(200), nullable=False)
+    quote: Mapped[str] = mapped_column(Text, nullable=False)
+    due_phrase: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    due_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", index=True)
+    mine: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    task_id: Mapped[str | None] = mapped_column(String(32))
+    owner_history: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    seen_in: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    closed_in: Mapped[str | None] = mapped_column(String(32))
+    closed_quote: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+
+
+class MemoryBlock(Base):
+    """A fact the user told us to forget for good: only a fingerprint is kept, so it is never learned
+    again, while its words are gone."""
+
+    __tablename__ = "memory_blocks"
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+

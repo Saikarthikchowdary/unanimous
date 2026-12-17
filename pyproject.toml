@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-assistant"
-version = "0.6.0"
+version = "0.7.0"
 description = "Local-first desktop assistant backend and agent layer"
 requires-python = ">=3.12"
 
@@ -17,6 +17,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "assistant.storage.migrations" = ["script.py.mako"]
 "assistant.assistants" = ["prompts/*.md"]
+"assistant.workflows" = ["templates/*.j2", "brands/*.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

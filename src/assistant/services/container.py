@@ -50,6 +50,9 @@ class Services:
     assistants: object = None            # general, personal, calendar, tasks (+ M6: documents, research, tables)
     # ---- M6 ----
     knowledge: object = None             # documents: indexing, retrieval, contradictions, quality score
+    # ---- M7 ----
+    runs: object = None                  # multi-step runs: start, resume, replay, branch, compare
+    meetings: object = None              # analysed meetings, commitments, trends
 
     def search(self, text: str, kinds=None, limit: int = 20) -> list[dict]:
         return self.store.search(text, kinds=kinds, limit=limit)
@@ -57,6 +60,8 @@ class Services:
     def close(self) -> None:
         if self.jobs is not None:
             self.jobs.stop()
+        if self.runs is not None:
+            self.runs.close()
         self.hooks.close()
 
 
@@ -101,6 +106,11 @@ def build_services(settings: Settings, store, background_hooks: bool = True, *, 
     from assistant.knowledge.service import KnowledgeService
 
     services.knowledge = KnowledgeService(services, settings_provider, models=knowledge_models)
+    from assistant.workflows.meetings import MeetingService
+    from assistant.workflows.runtime import RunService
+
+    services.runs = RunService(services, settings_provider, Path(settings.data_dir) / "runs.db")
+    services.meetings = MeetingService(services)
     jobs.add_dead_listener(dead_job_listener(services))
     return services
 
@@ -115,6 +125,8 @@ def _add_llm(services: Services, settings: Settings, settings_provider, llm_slee
     from assistant.llm.providers import ProviderRegistry
 
     services.memories = MemoryService(services.store)
+    services.memories.services = services
+    services.memories.settings = settings_provider
     services.llm_registry = ProviderRegistry()
     services.catalog = Catalog(services.store, services.llm_registry, settings_provider)
     services.gateway = Gateway(services.store, services.catalog, services.llm_registry, settings_provider,

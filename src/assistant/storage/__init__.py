@@ -11,6 +11,7 @@ from assistant.storage.hooklog import HookLog
 from assistant.storage.idempotency import IdempotencyStore
 from assistant.storage.jobs import JobStore
 from assistant.storage.knowledge import KnowledgeStore
+from assistant.storage.workflows import MeetingStore, RunStore
 from assistant.storage.llm import LLMStore
 from assistant.storage.models import COUNTED_TABLES, TableVersion
 from assistant.storage.repository import (
@@ -46,6 +47,8 @@ class DataStore:
         self.uploads = UploadStore(db)                # M4: files arriving in pieces
         self.llm = LLMStore(db)                       # M5: models, prices, usage records, feedback
         self.knowledge = KnowledgeStore(db)           # M6: documents, passages, vectors, contradictions
+        self.runs = RunStore(db)                      # M7: runs of the multi-step assistants
+        self.meetings = MeetingStore(db)              # M7: meetings, commitments, forgotten facts
 
     def fingerprint(self, *tables: str) -> tuple:
         """Changes whenever anything in these tables changes (M4 caching): each table's change

@@ -118,6 +118,8 @@ class MemoryCreate(Strict):
     content: str = Field(min_length=1, max_length=2000)
     category: str = "fact"
     pinned: bool = False
+    subject: str = Field(default="", max_length=100, description="M7: what it is about, e.g. 'home city'")
+    valid_until: date | None = Field(default=None, description="M7: after this day it is no longer used")
 
 
 def services(request: Request):
@@ -312,21 +314,32 @@ def build_llm_router() -> APIRouter:
         return json_response(200, saved)
 
     # ---------------- memories ----------------
-    @router.get("/memories", tags=["memory"], summary="What the assistants remember about you")
-    def list_memories(request: Request, category: str | None = None):
-        items = services(request).memories.active()
+    @router.get("/memories", tags=["memory"],
+                summary="What the assistants remember about you (with source, confidence and status)")
+    def list_memories(request: Request, category: str | None = None, status: str | None = None,
+                      usable: bool = Query(default=False, description="only what the assistants are given now")):
+        memories = services(request).memories
+        items = memories.usable() if usable else memories.known(status)
         return json_response(200, [m for m in items if category is None or m["category"] == category])
 
     @router.post("/memories", status_code=201, tags=["memory"],
                  summary="Tell the assistants something to remember (category: fact, preference, "
                          "scheduling_rule, style:<assistant>)")
     def add_memory(request: Request, body: MemoryCreate):
-        memory = services(request).memories.create({**body.model_dump(), "source": "user"})
+        values = body.model_dump()
+        if values["valid_until"] is not None:
+            values["valid_until"] = datetime.combine(values["valid_until"], time(23, 59), tzinfo=ZoneInfo("UTC"))
+        memory = services(request).memories.add_by_user(values)
         return json_response(201, memory, {"ETag": etag(memory["version"])})
 
-    @router.delete("/memories/{memory_id}", tags=["memory"], summary="Forget (moves it to the trash)")
-    def delete_memory(request: Request, memory_id: str, if_match: str | None = Header(default=None)):
-        memory = services(request).memories.delete(memory_id, parse_if_match(if_match))
-        return json_response(200, memory)
+    @router.delete("/memories/{memory_id}", tags=["memory"],
+                   summary="Forget: to the trash, or with forever=true gone for good (history too) and never "
+                           "learned again")
+    def delete_memory(request: Request, memory_id: str, if_match: str | None = Header(default=None),
+                      forever: bool = False):
+        memories = services(request).memories
+        if forever:
+            return json_response(200, memories.forget(memory_id, parse_if_match(if_match), forever=True))
+        return json_response(200, memories.delete(memory_id, parse_if_match(if_match)))
 
     return router

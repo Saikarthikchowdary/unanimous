@@ -34,6 +34,7 @@ langchain-core==1.9.5
 langchain-protocol==0.0.22
 langchain==1.7.0
 langgraph-checkpoint==4.4.0
+langgraph-checkpoint-sqlite==3.2.0          # M7: run checkpoints in data/runs.db (added after asking)
 langgraph-prebuilt==1.1.3
 langgraph-sdk==0.4.17
 langgraph==1.3.3
@@ -94,3 +95,5 @@ uvicorn==0.57.0
 websockets==17.4
 xxhash==4.1.0
 zstandard==0.26.0
+aiosqlite==0.22.1                            # M7: needed by langgraph-checkpoint-sqlite
+sqlite-vec==0.1.9                            # M7: needed by langgraph-checkpoint-sqlite (not used by us)

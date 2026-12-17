@@ -116,6 +116,19 @@ class Settings(BaseModel):
     kb_max_file_mb: int = Field(default=50, ge=1, le=2048)               # bigger files are listed, not read
     kb_access: dict[str, list[str]] = {}       # assistant -> workspaces it may search; missing = all workspaces
     kb_conflict_overlap: float = Field(default=0.5, ge=0.1, le=1.0)      # how alike two statements must be
+    # --- M7: multi-step assistants and long-term memory (see docs/m7-design.md) ---
+    user_name: str = ""                     # who "I" is in transcripts and mail (their commitments become tasks)
+    user_aliases: list[str] = []            # other names the user goes by ("Meera I.", "MI")
+    wf_max_revisions: int = Field(default=2, ge=0, le=5)                 # self-check: critique + revise at most
+    wf_part_retries: int = Field(default=1, ge=0, le=3)                  # parallel parts: failed ones tried again
+    wf_min_parts_ok: float = Field(default=0.6, ge=0.0, le=1.0)         # below this share of parts: the run fails
+    wf_segment_turns: int = Field(default=40, ge=2, le=500)              # transcript turns per parallel part
+    wf_max_slides: int = Field(default=12, ge=3, le=40)
+    brand: str = "default"                  # presentations: a brand file in data/brands/<name>.toml (or built in)
+    memory_learning: bool = True            # learn facts about the user from conversations (off: only on request)
+    memory_min_confidence: float = Field(default=0.5, ge=0.0, le=1.0)    # below this a fact is not used in answers
+    memory_stale_days: int = Field(default=180, ge=7, le=3650)           # unconfirmed guesses older than this expire
+    memory_duplicate_overlap: float = Field(default=0.8, ge=0.3, le=1.0) # how alike two facts must be to merge
     api_token: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
 
@@ -205,7 +218,11 @@ LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days", "rate_
                  "llm_max_concurrent", "llm_context_tokens", "llm_summary_model", "llm_warn_price_ratio",
                  # M6: used by the next search or the next indexing run (models: after restart)
                  "kb_chunk_chars", "kb_chunk_overlap", "kb_candidates", "kb_top_k", "kb_min_relevance",
-                 "kb_max_file_mb", "kb_access", "kb_conflict_overlap"}
+                 "kb_max_file_mb", "kb_access", "kb_conflict_overlap",
+                 # M7: used by the next run step or the next memory job
+                 "user_name", "user_aliases", "wf_max_revisions", "wf_part_retries", "wf_min_parts_ok",
+                 "wf_segment_turns", "wf_max_slides", "brand", "memory_learning", "memory_min_confidence",
+                 "memory_stale_days", "memory_duplicate_overlap"}
 SECRET_SETTINGS = {"api_token", "anthropic_api_key"}
 
 ENV_NAMES = {name: f"ASSISTANT_{name.upper()}" for name in Settings.model_fields}

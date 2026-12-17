@@ -1,0 +1,33 @@
+# The built-in brand. Make your own: copy this file to data/brands/<name>.toml, change it, and
+# start a presentation with brand=<name> (or set brand = "<name>" in config.toml).
+# Everything is local: fonts are names of fonts on the computer, the logo is embedded in the file.
+
+name = "default"
+theme = "standard"          # templates/theme_<theme>.html.j2 (it extends deck, which extends base)
+footer = ""
+
+[colors]
+primary = "#1F3A5F"         # headings, title slide background
+secondary = "#3E7CB1"       # chart bars, accents
+accent = "#E07A2F"          # one highlight per slide at most
+background = "#FFFFFF"
+text = "#1D1D1F"
+muted = "#6B7280"
+
+[fonts]
+heading = "Georgia, 'Times New Roman', serif"
+body = "'Segoe UI', Arial, Helvetica, sans-serif"
+
+[rules]
+max_bullets = 5             # per slide
+max_words_per_bullet = 16
+max_title_words = 10
+banned_words = ["synergy", "leverage", "world-class", "best-in-class", "game-changer", "disrupt"]
+closing_slide = true        # end with a "Questions" slide
+
+[voice]
+tone = "plain, confident and specific; numbers over adjectives; no hype"
+
+[logo]
+text = ""                   # shown in the corner when there is no logo file
+file = ""                   # png, jpg or svg next to the brand file; embedded into the HTML

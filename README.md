@@ -189,6 +189,20 @@ assistant knowledge eval tests/seed/m6_questions.json --label "baseline"   # the
 
 Rules and reasons: `docs/m6-design.md`; manual checks: `docs/m6-output-testing.md`.
 
+## Multi-step assistants and long-term memory (M7)
+
+Three assistants run as LangGraph graphs in the background, as `workflow.run` jobs. Each step is checkpointed in `data/runs.db`, so a run survives a restart and continues from its last step:
+
+- **meeting:** a transcript becomes a summary, decisions, and action items with who said it (quote-checked). These become tasks, and the promises are followed across meetings until closed. Trends: `GET /api/v2/meetings/trends`.
+- **presentation:** a topic, document or file becomes ONE self-contained HTML file, in the brand's style (`data/brands/<name>.toml`), with SVG charts drawn only from source numbers.
+- **email:** a summary, the asks, proposed actions and a draft reply. Sensitive values are masked before anything sees them, and nothing is ever sent.
+
+Start one with `POST /api/v2/runs {"kind": "meeting", "input": {...}}`. You can then examine it (`/runs/{id}/steps`, `/state`), resume, cancel, replay or branch it from any step, and compare two runs (`/runs/compare`). Follow progress on the feed (topic `run`).
+
+Memory learns from your conversations. Every fact keeps its source, your words, a confidence and the reason for it. Ask `GET /api/v2/memories/{id}/why`, or ask an assistant "why do you think…". A nightly tidy merges duplicates, settles conflicts, expires old facts and flags facts your documents contradict. You can confirm, correct, forget, forget for good (`DELETE /memories/{id}?forever=true`) or pause learning (`PUT /memories/learning`). Set `user_name` in config.toml.
+
+Details: `docs/m7-design.md`. Decisions: `docs/gap-log.md` G102–G127.
+
 ## Demonstrations
 
 ```powershell

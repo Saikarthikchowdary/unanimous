@@ -121,3 +121,26 @@ kb_conflict_overlap = 0.5
 # documents = ["work"]
 # tables = ["work"]
 # research = ["work", "personal"]
+
+# ---- M7: multi-step assistants and long-term memory ----
+# Who "you" are in meeting transcripts: your own action items become your tasks.
+user_name = ""
+user_aliases = []
+# Self-check: critique and revise at most this many times.
+wf_max_revisions = 2
+# Parallel parts: retries per failed part, and the share of parts that must work.
+wf_part_retries = 1
+wf_min_parts_ok = 0.6
+# Transcript turns per part analysed in parallel.
+wf_segment_turns = 40
+wf_max_slides = 12
+# Presentation brand: "default", or data/brands/<name>.toml.
+brand = "default"
+# Learn facts about you from conversations (also: PUT /api/v2/memories/learning).
+memory_learning = true
+# Facts below this confidence are kept but not given to the assistants.
+memory_min_confidence = 0.5
+# Learned facts never confirmed for this many days are set aside.
+memory_stale_days = 180
+# How alike two facts must be to count as duplicates.
+memory_duplicate_overlap = 0.8

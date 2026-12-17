@@ -398,7 +398,10 @@ class WorkflowRepository(Repository):
 
 class MemoryRepository(Repository):
     kind, model = "memory", Memory
-    editable = {"content", "category", "confidence", "source", "conversation_id", "pinned"}
+    editable = {"content", "category", "confidence", "source", "conversation_id", "pinned",
+                # M7: where it came from, how sure and why, and what the tidy job did to it
+                "status", "subject", "source_ref", "source_quote", "confidence_reason", "valid_until",
+                "last_confirmed_at", "superseded_by", "merged_from", "flags"}
     required = {"content"}
     text_fields = {"content"}
     title_field = "content"
