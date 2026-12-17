@@ -1,0 +1,43 @@
+# M7 files for laptop2 (39 files, commit 10f71b6)
+
+Easy way: paste `scripts/laptop2_m7_bundle.py` into `m7_bundle.py` in the project folder and run `python m7_bundle.py` (it checks every file). After M7 is pushed, the one-line download in `scripts/laptop2_m7_download.txt` also works.
+
+- `README.md`
+- `config.example.toml`
+- `docs/gap-log.md`
+- `docs/m7-design.md`
+- `docs/m7-plan.md`
+- `pyproject.toml`
+- `requirements.txt`
+- `src/assistant/api/__init__.py`
+- `src/assistant/api/routes/llm.py`
+- `src/assistant/api/routes/workflows.py`
+- `src/assistant/assistants/service.py`
+- `src/assistant/assistants/tools.py`
+- `src/assistant/jobs/handlers.py`
+- `src/assistant/services/container.py`
+- `src/assistant/services/memories.py`
+- `src/assistant/settings.py`
+- `src/assistant/storage/__init__.py`
+- `src/assistant/storage/migrations/versions/0007_workflows_memory.py`
+- `src/assistant/storage/models.py`
+- `src/assistant/storage/repository.py`
+- `src/assistant/storage/workflows.py`
+- `src/assistant/workflows/__init__.py`
+- `src/assistant/workflows/brands/default.toml`
+- `src/assistant/workflows/common.py`
+- `src/assistant/workflows/email.py`
+- `src/assistant/workflows/meetings.py`
+- `src/assistant/workflows/presentations.py`
+- `src/assistant/workflows/runtime.py`
+- `src/assistant/workflows/templates/base.html.j2`
+- `src/assistant/workflows/templates/deck.html.j2`
+- `src/assistant/workflows/templates/logo.html.j2`
+- `src/assistant/workflows/templates/theme_standard.html.j2`
+- `tests/m7_helpers.py`
+- `tests/test_cli.py`
+- `tests/test_memory_m7.py`
+- `tests/test_migrations.py`
+- `tests/test_workflows_meetings.py`
+- `tests/test_workflows_outputs.py`
+- `tests/test_workflows_runs.py`
