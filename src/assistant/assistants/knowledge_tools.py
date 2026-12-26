@@ -36,7 +36,8 @@ def _number(ctx, item: dict, location: str | None = None) -> int:
                         "document_id": item.get("document_id"), "workspace": item["workspace"], "path": item["path"],
                         "location": location if location is not None else item.get("location", ""),
                         "version_label": item.get("version_label", ""), "modified": item.get("modified"),
-                        "freshness": item.get("freshness")})
+                        "freshness": item.get("freshness"), "relevance": item.get("relevance"),
+                        "why": item.get("why")})
     return number
 
 
@@ -69,13 +70,20 @@ def _conflict_lines(ctx, conflicts: list[dict]) -> list[str]:
     lines = []
     for conflict in conflicts[:5]:
         a, b = conflict["a"], conflict["b"]
-        lines.append(f"CONFLICT: {a['path']} ({a['location']}, {a['version_label'] or a['modified']}) says "
-                     f"\"{conflict['statement_a']}\" but {b['path']} ({b['location']}, "
-                     f"{b['version_label'] or b['modified']}) says \"{conflict['statement_b']}\". Tell the user "
-                     "both, with which document is newer; do not pick one silently.")
+        status = conflict.get("status", "open")
+        said = (f"{a['path']} ({a['location']}, {a['version_label'] or a['modified']}) says "
+                f"\"{conflict['statement_a']}\" but {b['path']} ({b['location']}, "
+                f"{b['version_label'] or b['modified']}) says \"{conflict['statement_b']}\".")
+        if status in ("a_correct", "b_correct"):
+            right = a if status == "a_correct" else b
+            lines.append(f"CONFLICT (decided by the user): {said} The user marked {right['path']} as correct; "
+                         "use it, and mention that the other document disagrees.")
+        else:
+            lines.append(f"CONFLICT: {said} Tell the user both, with which document is newer; do not pick one "
+                         "silently.")
         if conflict["id"] not in {c["id"] for c in ctx.conflicts}:
             ctx.conflicts.append({"id": conflict["id"], "a": a, "b": b, "statement_a": conflict["statement_a"],
-                                  "statement_b": conflict["statement_b"]})
+                                  "statement_b": conflict["statement_b"], "status": status})
     return lines
 
 
@@ -87,6 +95,9 @@ def document_tools(ctx, research: bool = False) -> list[StructuredTool]:
         user's question. Returns numbered passages [S1], [S2]... with file, place, version and date.
         Cite them as [S1] in your answer. If it says NOT IN DOCUMENTS, the documents do not answer it."""
         result = knowledge.search(query, assistant=ctx.assistant)
+        ctx.searches.append({"query": query, "enough": bool(result["enough"]) and bool(result["workspaces"]),
+                             "best_relevance": result["best_relevance"], "min_relevance": result["min_relevance"],
+                             "no_access": not result["workspaces"]})
         if not result["workspaces"]:
             return "NO ACCESS: this assistant may not read any document folder."
         if not result["enough"]:

@@ -5,6 +5,7 @@ import { recordHandlers } from './fakeRecords';
 import { calendarHandlers } from './fakeCalendar';
 import { jobsHandlers } from './fakeJobs';
 import { llmHandlers } from './fakeLlm';
+import { knowledgeHandlers } from './fakeKnowledge';
 
 const authed = (request: Request) => request.headers.get('Authorization') === `Bearer ${TOKEN}`;
 const refused = () =>
@@ -30,6 +31,7 @@ export const server = setupServer(
   ...calendarHandlers,
   ...jobsHandlers,
   ...llmHandlers,
+  ...knowledgeHandlers,
 );
 
 /** Every URL the app asked for during a test. */

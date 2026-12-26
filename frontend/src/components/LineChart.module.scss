@@ -1,0 +1,9 @@
+@use '../styles/mixins' as m;
+
+.chart {
+  width: 100%;
+  height: auto;
+}
+.srOnly {
+  @include m.visually-hidden;
+}

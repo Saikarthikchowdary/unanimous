@@ -29,6 +29,10 @@ from assistant.services.errors import ServiceError
 
 RRF_K = 60
 
+# a contradiction stays in answers until the user dismisses it; once they mark which document is right
+# (UI M6, gap U-B13), the model is told their decision instead of being asked to show both
+DECIDED_OR_OPEN = ("open", "a_correct", "b_correct")
+
 
 def explain_rank(item: dict) -> str:
     parts = []
@@ -120,7 +124,8 @@ class Retriever:
             item["freshness"] = self._freshness(item)
         self._versions(shown, workspaces)
         # contradictions matter only for passages that answer; the closest non-answers carry none
-        conflicts = (self.store.conflicts(chunk_ids=[i["chunk_id"] for i in shown], workspaces=workspaces)
+        conflicts = ([c for c in self.store.conflicts(status=None, chunk_ids=[i["chunk_id"] for i in shown],
+                                                      workspaces=workspaces) if c["status"] in DECIDED_OR_OPEN]
                      if enough else [])
         return {"question": question, "workspaces": workspaces, "enough": enough, "best_relevance": best,
                 "min_relevance": settings.kb_min_relevance, "passages": [_public(i) for i in shown],

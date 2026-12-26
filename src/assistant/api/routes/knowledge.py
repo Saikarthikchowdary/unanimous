@@ -7,9 +7,10 @@
     documents  GET /knowledge/documents?source=&status=           (unreadable files with the reason)
                GET /knowledge/documents/{id}                      with its passages
     search     GET /knowledge/search?q=&assistant=&k=             hybrid retrieval, every rank explained
-    conflicts  GET /knowledge/conflicts, POST /knowledge/conflicts/{id}/dismiss
+    conflicts  GET /knowledge/conflicts, POST /knowledge/conflicts/{id}/dismiss|decide|reopen
     index      GET /knowledge/status, POST /knowledge/check, POST /knowledge/repair[?rebuild=true]
-    quality    POST /knowledge/eval {questions, label}, GET /knowledge/eval/runs, GET /knowledge/eval/runs/{id}
+    quality    POST /knowledge/eval {questions?, label}, GET /knowledge/eval/runs, GET /knowledge/eval/runs/{id}
+               GET/PUT /knowledge/eval/questions                  the question set kept in the app (UI M6)
 
 Asking questions: POST /assistants/documents|research|tables/chat (M5 routes); the reply's data
 lists the sources it used.
@@ -48,8 +49,33 @@ class DismissConflict(Strict):
 
 
 class EvalStart(Strict):
-    questions: str = Field(description="path of a question-set JSON file on this computer")
+    questions: str | None = Field(default=None, description="path of a question-set JSON file on this computer; "
+                                                             "leave out to use the set kept in the app")
     label: str = Field(default="", max_length=200)
+
+
+class DecideConflict(Strict):
+    correct: Literal["a", "b"]
+    note: str = Field(default="", max_length=2000)
+
+
+class Expect(Strict):
+    sources: list[str] = []
+    contains: list[str] = []
+    none: bool = False
+    never: list[str] = []
+
+
+class SavedQuestion(Strict):
+    id: str = Field(min_length=1, max_length=80)
+    question: str = Field(min_length=1, max_length=2000)
+    assistant: str | None = None
+    expect: Expect
+
+
+class QuestionSet(Strict):
+    name: str = Field(default="my-questions", min_length=1, max_length=100)
+    questions: list[SavedQuestion] = Field(min_length=1, max_length=500)
 
 
 def services(request: Request):
@@ -121,8 +147,18 @@ def build_knowledge_router() -> APIRouter:
     # ---------------- contradictions ----------------
     @router.get("/knowledge/conflicts", tags=["knowledge"],
                 summary="Possible contradictions between documents (never resolved silently)")
-    def conflicts(request: Request, status: Literal["open", "dismissed", "all"] = "open"):
+    def conflicts(request: Request, status: Literal["open", "dismissed", "a_correct", "b_correct", "all"] = "open"):
         return json_response(200, services(request).knowledge.conflicts(None if status == "all" else status))
+
+    @router.post("/knowledge/conflicts/{conflict_id}/decide", tags=["knowledge"],
+                 summary="Say which document is right (both statements stay visible; answers use the choice)")
+    def decide(request: Request, conflict_id: int, body: DecideConflict):
+        return json_response(200, services(request).knowledge.decide_conflict(conflict_id, body.correct, body.note))
+
+    @router.post("/knowledge/conflicts/{conflict_id}/reopen", tags=["knowledge"],
+                 summary="Undo a decision or a dismissal: the contradiction is open again")
+    def reopen(request: Request, conflict_id: int):
+        return json_response(200, services(request).knowledge.reopen_conflict(conflict_id))
 
     @router.post("/knowledge/conflicts/{conflict_id}/dismiss", tags=["knowledge"],
                  summary="Mark a contradiction as seen and not a problem (with a note)")
@@ -148,7 +184,17 @@ def build_knowledge_router() -> APIRouter:
     @router.post("/knowledge/eval", tags=["knowledge"],
                  summary="Score retrieval on a question set; compares with the previous run")
     def evaluate(request: Request, body: EvalStart):
-        return json_response(200, services(request).knowledge.evaluate(Path(body.questions), body.label))
+        path = Path(body.questions) if body.questions else None
+        return json_response(200, services(request).knowledge.evaluate(path, body.label))
+
+    @router.get("/knowledge/eval/questions", tags=["knowledge"], summary="The question set kept in the app")
+    def get_questions(request: Request):
+        return json_response(200, services(request).knowledge.question_set())
+
+    @router.put("/knowledge/eval/questions", tags=["knowledge"],
+                summary="Replace the question set kept in the app (scored by POST /knowledge/eval with no file)")
+    def put_questions(request: Request, body: QuestionSet):
+        return json_response(200, services(request).knowledge.save_question_set(body.model_dump(exclude_none=True)))
 
     @router.get("/knowledge/eval/runs", tags=["knowledge"], summary="Earlier quality scores, newest first")
     def eval_runs(request: Request, limit: int = Query(default=20, ge=1, le=500)):

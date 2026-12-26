@@ -58,7 +58,10 @@ describe('Notes', () => {
     expect(
       screen.getByText(/you edited version 1\. while you were editing, version 2 was saved/i),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Combine' }));
+    // Combine is ready once the version both edits started from has loaded
+    const combine = await screen.findByRole('button', { name: 'Combine' }, { timeout: 4000 });
+    await waitFor(() => expect(combine).toBeEnabled(), { timeout: 4000 });
+    await user.click(combine);
     await waitFor(
       () =>
         expect(db.notes.get(note.id)?.body).toBe(

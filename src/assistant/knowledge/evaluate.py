@@ -41,17 +41,24 @@ def load_questions(path: Path) -> dict:
         raise InvalidInput(f"no question set at {path}") from None
     except json.JSONDecodeError as exc:
         raise InvalidInput(f"{path} is not valid JSON: {exc}") from None
+    return check_questions(data, str(path), Path(path).stem)
+
+
+def check_questions(data, where: str = "question set", default_name: str = "my-questions") -> dict:
+    """The same rules for a file and for the set kept in the app (UI M6, gap U-B12)."""
     questions = data.get("questions") if isinstance(data, dict) else None
     if not isinstance(questions, list) or not questions:
-        raise InvalidInput(f"{path}: expected {{\"name\": ..., \"questions\": [...]}}")
+        raise InvalidInput(f"{where}: expected {{\"name\": ..., \"questions\": [...]}}")
     ids = set()
     for item in questions:
         if not isinstance(item, dict) or not item.get("id") or not item.get("question") or "expect" not in item:
-            raise InvalidInput(f"{path}: every question needs id, question and expect: {item!r:.120}")
+            raise InvalidInput(f"{where}: every question needs id, question and expect: {item!r:.120}")
+        if not isinstance(item["expect"], dict):
+            raise InvalidInput(f"{where}: expect must be an object: {item['id']!r}")
         if item["id"] in ids:
-            raise InvalidInput(f"{path}: question id {item['id']!r} is used twice")
+            raise InvalidInput(f"{where}: question id {item['id']!r} is used twice")
         ids.add(item["id"])
-    return {"name": data.get("name") or Path(path).stem, "questions": questions,
+    return {"name": data.get("name") or default_name, "questions": questions,
             "hash": hashlib.sha256(json.dumps(questions, sort_keys=True).encode()).hexdigest()[:16]}
 
 

@@ -40,6 +40,7 @@ class ToolContext:
     actions: list = field(default_factory=list)              # made in this turn
     sources: list = field(default_factory=list)              # M6: [S1], [S2]... handed to the model
     conflicts: list = field(default_factory=list)            # M6: contradictions shown to the model
+    searches: list = field(default_factory=list)             # UI M6: each document search and whether it found enough
     user_text: str = ""                                      # M7: the user's words this turn (a memory's source)
 
     @property

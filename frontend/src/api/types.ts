@@ -293,6 +293,12 @@ export interface TurnData {
   model_calls?: number;
   failed?: string;
   actions?: ChatAction[];
+  /** UI M6: documents the answer was given, which it cited, what each search found, contradictions */
+  sources?: TurnSource[];
+  cited?: number[];
+  searches?: TurnSearch[];
+  conflicts?: TurnConflict[];
+  warnings?: { kind: string; message: string }[];
 }
 
 export interface ConversationDetail extends Conversation {
@@ -314,6 +320,10 @@ export interface ChatResult {
   models?: string[];
   request_ids?: string[];
   model_calls?: number;
+  sources?: TurnSource[];
+  cited?: number[];
+  searches?: TurnSearch[];
+  conflicts?: TurnConflict[];
 }
 
 // ---------- UI M5: models, assistants, cost ----------
@@ -548,4 +558,207 @@ export interface Upload {
   job_id: number | null;
   created_at: string;
   expires_at: string;
+}
+
+// ---------- UI M6: knowledge ----------
+
+export interface PendingCounts {
+  new?: number;
+  changed?: number;
+  gone?: number;
+  up_to_date?: boolean;
+  error?: string;
+}
+
+export interface KnowledgeSource {
+  name: string;
+  workspace: string;
+  /** folder inside the workspace ('' = all of it) */
+  path: string;
+  exclude: string[];
+  created_at: string;
+  updated_at: string;
+  last_indexed_at: string | null;
+  last_job_id: number | null;
+  /** how many documents have each status (indexed, scanned, unreadable...) */
+  documents: Record<string, number>;
+  /** false when its allowed folder was removed: it is then out of every assistant's reach */
+  workspace_configured: boolean;
+  pending?: PendingCounts;
+}
+
+export interface UnusableFile {
+  path: string;
+  workspace: string;
+  status: string;
+  reason: string | null;
+}
+
+export interface KnowledgeStatus {
+  documents_by_status: Record<string, number>;
+  passages: number;
+  open_conflicts: number;
+  sources: KnowledgeSource[];
+  unusable_files: UnusableFile[];
+  models: { embedding_model: string; reranker_model: string; ready: boolean; problem: string | null };
+  reach: Record<string, string[]>;
+}
+
+export interface Passage {
+  id: number;
+  document_id: string;
+  ordinal: number;
+  location: string;
+  text: string;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  source: string;
+  workspace: string;
+  path: string;
+  kind: string;
+  status: string;
+  problem: string | null;
+  title: string;
+  version_label: string;
+  chunk_count: number;
+  indexed_at: string | null;
+  passages?: Passage[];
+}
+
+export interface IndexCheck {
+  ok: boolean;
+  problems: { problem: string; count: number; detail?: string }[];
+}
+
+export interface RepairResult {
+  problems_before: IndexCheck['problems'];
+  done: Record<string, number | boolean>;
+  index_jobs: number[];
+}
+
+/** What one indexing job did (the job's result). */
+export interface IndexReport {
+  source: string;
+  files: number;
+  indexed: number;
+  unchanged: number;
+  time_only: number;
+  moved: number;
+  removed: number;
+  copies: number;
+  problems: { path: string; status: string; reason?: string }[];
+  changed_while_reading: string[];
+  passages: number;
+  conflicts: number;
+}
+
+export interface ConflictSide {
+  document_id: string;
+  workspace: string;
+  path: string;
+  location: string;
+  version_label: string;
+  modified: string | null;
+}
+
+export type ConflictStatus = 'open' | 'dismissed' | 'a_correct' | 'b_correct';
+
+export interface Conflict {
+  id: number;
+  statement_a: string;
+  statement_b: string;
+  values_a: string[];
+  values_b: string[];
+  subject: string;
+  status: ConflictStatus;
+  note: string;
+  found_at: string;
+  a: ConflictSide;
+  b: ConflictSide;
+}
+
+export interface TurnSource {
+  n: number;
+  chunk_id: number | null;
+  document_id: string | null;
+  workspace: string;
+  path: string;
+  location: string;
+  version_label: string;
+  modified: string | null;
+  freshness: string | null;
+  cited: boolean;
+  relevance?: number | null;
+  why?: string | null;
+}
+
+export interface TurnSearch {
+  query: string;
+  enough: boolean;
+  best_relevance: number;
+  min_relevance: number;
+  no_access: boolean;
+}
+
+export interface TurnConflict {
+  id: number;
+  a: ConflictSide;
+  b: ConflictSide;
+  statement_a: string;
+  statement_b: string;
+  status?: ConflictStatus;
+}
+
+export interface SavedQuestion {
+  id: string;
+  question: string;
+  assistant?: string;
+  expect: { sources?: string[]; contains?: string[]; none?: boolean; never?: string[] };
+}
+
+export interface QuestionSet {
+  name: string;
+  questions: SavedQuestion[];
+  hash: string | null;
+}
+
+export interface EvalScores {
+  score: number;
+  questions: number;
+  answerable: number;
+  unanswerable: number;
+  hit_at_k: number | null;
+  mrr: number | null;
+  evidence: number | null;
+  no_answer_correct: number | null;
+  leaks: number;
+}
+
+export interface EvalRow {
+  id: string;
+  question: string;
+  kind: 'answer' | 'none';
+  score: number;
+  found: string[];
+  leaks: string[];
+  hit?: number;
+  correct_none?: boolean;
+  first_right_rank?: number | null;
+}
+
+export interface EvalRun {
+  id: number;
+  started_at: string;
+  question_set: string;
+  label: string;
+  scores: EvalScores;
+  settings_used: Record<string, unknown>;
+  results?: EvalRow[];
+  compared_with_previous?: {
+    score_change: number | null;
+    verdict: string;
+    settings_changed: Record<string, [unknown, unknown]>;
+  } | null;
 }

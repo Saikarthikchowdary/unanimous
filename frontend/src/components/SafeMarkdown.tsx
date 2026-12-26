@@ -8,7 +8,7 @@
  *   "link blocked". A link whose words hide where it goes shows the real address next to it.
  * - Images are not loaded: loading one would contact the internet. Their description is shown.
  */
-import type { AnchorHTMLAttributes, ReactNode } from 'react';
+import { createContext, useContext, type AnchorHTMLAttributes, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Link } from 'react-router';
@@ -56,12 +56,51 @@ const COMPONENTS: Components = {
 /** Keep every link as it was written; SafeLink decides what may open. */
 const keepUrl = (url: string) => url;
 
-export function SafeMarkdown({ text }: { text: string }) {
+const CITATION = /\[S(\d+)\]/g;
+
+/**
+ * The citation target lives in a context so the link component below is the same function on every
+ * render: a new function each time would make React rebuild every link (losing focus, and a click
+ * could land on a link that was just replaced).
+ */
+const CiteContext = createContext<((n: number) => string) | null>(null);
+
+function CiteOrLink({ href, children }: AnchorHTMLAttributes<HTMLAnchorElement>) {
+  const citeHref = useContext(CiteContext);
+  const n = citeHref && href?.startsWith('cite:') ? Number(href.slice(5)) : NaN;
+  if (citeHref && Number.isInteger(n) && n > 0) {
+    return (
+      <Link to={citeHref(n)} className={styles.cite} aria-label={`Source ${n}`}>
+        {n}
+      </Link>
+    );
+  }
+  return <SafeLink href={href}>{children}</SafeLink>;
+}
+
+const CITE_COMPONENTS: Components = {
+  ...COMPONENTS,
+  a: ({ href, children }) => <CiteOrLink href={href}>{children}</CiteOrLink>,
+};
+
+/**
+ * cite (UI M6): answers about documents cite "[S1]". With cite given, each becomes a numbered chip
+ * that opens that source inside the app (cite.href). Without it, "[S1]" stays plain text.
+ */
+export function SafeMarkdown({ text, cite }: { text: string; cite?: { href: (n: number) => string } }) {
+  const shown = cite ? text.replace(CITATION, (_m, n: string) => `[S${n}](cite:${n})`) : text;
   return (
-    <div className={styles.md}>
-      <Markdown remarkPlugins={[remarkGfm]} components={COMPONENTS} urlTransform={keepUrl} skipHtml>
-        {text}
-      </Markdown>
-    </div>
+    <CiteContext.Provider value={cite?.href ?? null}>
+      <div className={styles.md}>
+        <Markdown
+          remarkPlugins={[remarkGfm]}
+          components={cite ? CITE_COMPONENTS : COMPONENTS}
+          urlTransform={keepUrl}
+          skipHtml
+        >
+          {shown}
+        </Markdown>
+      </div>
+    </CiteContext.Provider>
   );
 }

@@ -6,6 +6,7 @@ import type { LlmRequest, UsageReport } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { SkeletonRows } from '../../components/Panel';
 import { formatUsdExact, sumUsd } from '../../lib/money';
+import { LineChart } from '../../components/LineChart';
 import { addDays, mondayOf } from '../../lib/days';
 import { fullDateTime } from '../../lib/tz';
 import { useTimeZone } from '../../lib/useTimeZone';
@@ -93,55 +94,19 @@ function Stat({ label, report }: { label: string; report: UsageReport | undefine
 function DayChart({ today, report }: { today: string; report: UsageReport }) {
   const keys = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   const cost = (k: string) => Number(report.groups.find((g) => g.day === k)?.cost_usd ?? '0');
-  const values = keys.map(cost);
-  const max = Math.max(...values, 0.000001);
-  const w = 420;
-  const h = 140;
-  const x = (i: number) => 20 + (i * (w - 40)) / 6;
-  const y = (v: number) => h - 24 - (v / max) * (h - 44);
   const label = (k: string) =>
     k === today
       ? 'Today'
       : new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(
           new Date(`${k}T12:00:00Z`),
         );
-  return (
-    <>
-      <svg viewBox={`0 0 ${w} ${h}`} className={styles.chart} aria-hidden="true">
-        <polyline
-          fill="none"
-          stroke="var(--primary)"
-          strokeWidth="2"
-          points={values.map((v, i) => `${x(i)},${y(v)}`).join(' ')}
-        />
-        {values.map((v, i) => (
-          <g key={keys[i]}>
-            <circle
-              cx={x(i)}
-              cy={y(v)}
-              r="3.5"
-              fill="var(--bg-surface)"
-              stroke="var(--primary)"
-              strokeWidth="2"
-            />
-            <text x={x(i)} y={h - 6} textAnchor="middle" fontSize="10" fill="var(--text-3)">
-              {label(keys[i]!)}
-            </text>
-          </g>
-        ))}
-      </svg>
-      <table className={styles.srOnly} aria-label="Cost per day">
-        <tbody>
-          {keys.map((k) => (
-            <tr key={k}>
-              <td>{k}</td>
-              <td>{formatUsdExact(report.groups.find((g) => g.day === k)?.cost_usd ?? '0')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
+  const points = keys.map((k) => ({
+    key: k,
+    label: label(k),
+    value: cost(k),
+    shown: formatUsdExact(report.groups.find((g) => g.day === k)?.cost_usd ?? '0'),
+  }));
+  return <LineChart points={points} label="Cost per day" />;
 }
 
 /** Cost by model this month; the rows add up exactly to the month's total, and it says so. */

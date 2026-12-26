@@ -37,7 +37,7 @@ src/
                 problems.ts (plain-words errors), types.ts (hand-written), lumiApi.ts (RTK Query)
   app/          store, typed hooks, theme, crash boundary
   components/   our own building blocks: Button, Field, Banner, Badge, Dialog, Toaster, Panel, Icon, Logo,
-                SafeMarkdown (model text shown safely)
+                SafeMarkdown (model text shown safely), LineChart
   features/
     connection/ Connect screen, the form rules, the connection test, where the token is kept
     shell/      rail, top bar, status pill, banners, the status poll
@@ -49,10 +49,12 @@ src/
     chat/       UI M4: chat with streaming replies, Stop, Retry / Continue; M5: assistants, change cards, cost per reply
     jobs/       UI M4: jobs queue, reminders, daily briefing, missed work, uploads; the live feed
     models/     UI M5: models and the default, assistants, usage & cost
+    knowledge/  UI M6: folders and indexing, ask with sources, contradictions, the quality score
   lib/          money (exact decimal text), relative time, time zones (tz.ts), our calendar helper
                 (calendar.ts), repeat rules (rrule.ts), line diff and merge (diff.ts), SSE reader (sse.ts),
                 once-per-frame text buffer (frameBuffer.ts), resumable uploads (uploader.ts),
-                exact money sums (money.ts), which links may open (links.ts)
+                exact money sums (money.ts), which links may open (links.ts),
+                marking the matching text in a passage (marking.ts)
   styles/       design tokens (from the Lumi asset pack), mixins, global styles
   test/         MSW pretend backend, fixtures, the no-outside-requests test
 ```

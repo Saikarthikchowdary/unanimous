@@ -273,8 +273,9 @@ class AssistantService:
     @staticmethod
     def _sources(tool_ctx, reply: str, warnings: list) -> dict:
         """M6: which numbered sources the model was given, which it cited, and citations that point nowhere."""
+        searches = {"searches": tool_ctx.searches} if tool_ctx.searches else {}
         if not tool_ctx.sources:
-            return {}
+            return {**searches, "sources": [], "cited": [], "conflicts": tool_ctx.conflicts} if searches else {}
         given = {s["n"] for s in tool_ctx.sources}
         cited = sorted({int(n) for n in _CITATION.findall(reply)})
         unknown = [n for n in cited if n not in given]
@@ -284,7 +285,8 @@ class AssistantService:
         if not cited and "not" not in reply.lower():
             warnings.append({"kind": "uncited", "message": "documents were searched but the answer cites none of them"})
         sources = [{k: v for k, v in s.items() if k != "key"} | {"cited": s["n"] in cited} for s in tool_ctx.sources]
-        return {"sources": sources, "cited": [n for n in cited if n in given], "conflicts": tool_ctx.conflicts}
+        return {**searches, "sources": sources, "cited": [n for n in cited if n in given],
+                "conflicts": tool_ctx.conflicts}
 
     def _save_reply(self, conversation_id, name, turn_id, prompt_version, tool_ctx, chat_model, reply, warnings,
                     explanation) -> dict:

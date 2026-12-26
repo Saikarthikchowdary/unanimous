@@ -5,6 +5,7 @@ import { db } from './fakeRecords';
 import { cal } from './fakeCalendar';
 import { bg } from './fakeJobs';
 import { llm } from './fakeLlm';
+import { kb } from './fakeKnowledge';
 
 // Screens load lazily; give them time on a busy machine.
 configure({ asyncUtilTimeout: 3000 });
@@ -19,6 +20,7 @@ afterEach(() => {
   cal.reset();
   bg.reset();
   llm.reset();
+  kb.reset();
   localStorage.clear();
   sessionStorage.clear();
   document.documentElement.className = '';

@@ -179,6 +179,17 @@ class KnowledgeService:
         with storage_errors():
             return self.store.set_conflict_status(conflict_id, "dismissed", note)
 
+    def decide_conflict(self, conflict_id: int, correct: str, note: str = "") -> dict:
+        """The user says which side is right ('a' or 'b'). Both statements stay; answers use the choice."""
+        if correct not in ("a", "b"):
+            raise InvalidInput("correct: 'a' or 'b'")
+        with storage_errors():
+            return self.store.set_conflict_status(conflict_id, f"{correct}_correct", note)
+
+    def reopen_conflict(self, conflict_id: int) -> dict:
+        with storage_errors():
+            return self.store.set_conflict_status(conflict_id, "open", "")
+
     # ---------------- the state of the index; damage ----------------
 
     def status(self) -> dict:
@@ -232,8 +243,24 @@ class KnowledgeService:
 
     # ---------------- quality score ----------------
 
-    def evaluate(self, questions_path: Path, label: str = "") -> dict:
-        question_set = evaluation.load_questions(questions_path)
+    def question_set(self) -> dict:
+        """The question set kept in the app (UI M6): {name, questions, hash}; empty until saved."""
+        saved = self.store.get_state("question_set")
+        return saved or {"name": "my-questions", "questions": [], "hash": None}
+
+    def save_question_set(self, data: dict) -> dict:
+        checked = evaluation.check_questions(data)
+        with storage_errors():
+            self.store.set_state("question_set", checked)
+        return checked
+
+    def evaluate(self, questions_path: Path | None = None, label: str = "") -> dict:
+        if questions_path is None:
+            question_set = self.store.get_state("question_set")
+            if not question_set or not question_set.get("questions"):
+                raise InvalidInput("no saved question set: add questions first (PUT /knowledge/eval/questions)")
+        else:
+            question_set = evaluation.load_questions(questions_path)
         settings = self.settings()
         rows = []
         for item in question_set["questions"]:

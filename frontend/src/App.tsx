@@ -40,6 +40,16 @@ const AssistantsScreen = lazy(() =>
 const UsageScreen = lazy(() =>
   import('./features/models/UsageScreen').then((m) => ({ default: m.UsageScreen })),
 );
+const DocumentsLayout = lazy(() =>
+  import('./features/knowledge/DocumentsLayout').then((m) => ({ default: m.DocumentsLayout })),
+);
+const IndexingPage = lazy(() =>
+  import('./features/knowledge/IndexingPage').then((m) => ({ default: m.IndexingPage })),
+);
+const AskPage = lazy(() => import('./features/knowledge/AskPage').then((m) => ({ default: m.AskPage })));
+const QualityPage = lazy(() =>
+  import('./features/knowledge/QualityPage').then((m) => ({ default: m.QualityPage })),
+);
 const FilesScreen = lazy(() =>
   import('./features/files/FilesScreen').then((m) => ({ default: m.FilesScreen })),
 );
@@ -77,6 +87,11 @@ export function App() {
               <Route path="/usage" element={<UsageScreen />} />
               <Route path="/calendar" element={<CalendarScreen />} />
               <Route path="/files" element={<FilesScreen />} />
+              <Route path="/documents" element={<DocumentsLayout />}>
+                <Route index element={<IndexingPage />} />
+                <Route path="ask" element={<AskPage />} />
+                <Route path="quality" element={<QualityPage />} />
+              </Route>
               {ALL_ITEMS.filter((item) => item.milestone > BUILT).map((item) => (
                 <Route key={item.path} path={`${item.path}/*`} element={<NotBuiltYet item={item} />} />
               ))}

@@ -53,7 +53,7 @@ describe('App shell', () => {
   });
 
   it('screens not built yet say which milestone brings them', async () => {
-    renderApp('/documents');
-    expect(await screen.findByText(/documents arrives in milestone 6/i)).toBeInTheDocument();
+    renderApp('/runs');
+    expect(await screen.findByText(/runs arrives in milestone 7/i)).toBeInTheDocument();
   });
 });
