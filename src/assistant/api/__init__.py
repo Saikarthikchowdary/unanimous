@@ -14,6 +14,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from assistant import observability
@@ -23,6 +24,7 @@ from assistant.api.routes.background import build_background_router
 from assistant.api.routes.llm import build_llm_router
 from assistant.api.routes.knowledge import build_knowledge_router
 from assistant.api.routes.workflows import build_workflow_router
+from assistant.api.routes.system import API_VERSION, build_system_router
 from assistant.api.routes.v import build_router
 from assistant.api.security import BodySizeLimit, RateLimiter, host_is_local, raise_if_rate_limited
 from assistant.api.streams import install_websocket
@@ -51,17 +53,19 @@ API_DESCRIPTION = """Local API of the desktop assistant. Runs only on this compu
 """
 
 
-def create_app(services: Services, settings_provider, api_token: str) -> FastAPI:
+def create_app(services: Services, settings_provider, api_token: str, settings_store=None) -> FastAPI:
     """services: from build_services(). settings_provider: a function returning the current settings
-    (so live settings such as the rate limit apply without a restart). api_token: the one token."""
+    (so live settings such as the rate limit apply without a restart). api_token: the one token.
+    settings_store: the SettingsStore behind GET/PATCH /settings (default: the global one)."""
     if not api_token or len(api_token) < 16:
         raise ValueError("the API token must be at least 16 characters")
 
-    app = FastAPI(title="Local Assistant API", version="7.0.0", description=API_DESCRIPTION,
+    app = FastAPI(title="Local Assistant API", version=API_VERSION, description=API_DESCRIPTION,
                   docs_url=None, redoc_url=None)          # our own /docs: nothing from the internet
     app.state.services = services
     app.state.settings_provider = settings_provider
     app.state.api_token = api_token
+    app.state.settings_store = settings_store
     limiter = RateLimiter(lambda: settings_provider().rate_limit_per_minute)
 
     errors.install(app)
@@ -71,6 +75,7 @@ def create_app(services: Services, settings_provider, api_token: str) -> FastAPI
     app.include_router(build_llm_router(), prefix="/api/v2")             # M5: v2 only
     app.include_router(build_knowledge_router(), prefix="/api/v2")       # M6: v2 only
     app.include_router(build_workflow_router(), prefix="/api/v2")        # M7: v2 only
+    app.include_router(build_system_router(), prefix="/api/v2")          # UI M1: status, settings
     install_websocket(app)
     app.add_middleware(BodySizeLimit, limit_bytes=lambda: settings_provider().max_request_kb * 1024)
 
@@ -130,4 +135,14 @@ def create_app(services: Services, settings_provider, api_token: str) -> FastAPI
             response.headers.update(versions.deprecation_headers(api_version, path))
         return response
 
+    # UI M1: the Lumi frontend runs on its own address while being developed (http://127.0.0.1:5173), so
+    # the browser asks first (CORS). Only pages on this computer listed in cors_origins get an answer.
+    # Added last = outermost, so even refusals (401, 429) carry the headers and the page can read why.
+    app.add_middleware(
+        CORSMiddleware, allow_origins=list(settings_provider().cors_origins), allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "If-Match", "Idempotency-Key", "Last-Event-ID",
+                       "Content-Range", "X-Request-ID"],
+        expose_headers=["ETag", "X-Request-ID", "Retry-After", "Deprecation", "Sunset", "Link", "Location"],
+        max_age=600)
     return app

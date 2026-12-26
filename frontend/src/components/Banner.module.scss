@@ -1,0 +1,54 @@
+@use '../styles/mixins' as m;
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  font-size: 13px;
+  line-height: 20px;
+}
+.icon {
+  flex: none;
+  margin-top: 2px;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+}
+.action {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.action a,
+.action button.link {
+  font-weight: 600;
+  color: inherit;
+  text-decoration: underline;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.error {
+  @include m.tone(error);
+}
+.warn {
+  @include m.tone(warn);
+}
+.info {
+  @include m.tone(info);
+}
+.success {
+  @include m.tone(success);
+}
+.neutral {
+  @include m.tone(neutral);
+}
+.ai {
+  background: var(--ai-soft);
+  color: var(--ai-text);
+}

@@ -1,0 +1,19 @@
+.mark {
+  flex: none;
+}
+.tile {
+  fill: var(--p600);
+}
+.spark {
+  fill: #fff;
+}
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.word {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--text);
+}

@@ -1,0 +1,81 @@
+@use '../../styles/mixins' as m;
+.wrap {
+  position: relative;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-3);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+.success {
+  @include m.tone(success);
+  .dot {
+    background: var(--success-dot);
+  }
+}
+.warn {
+  @include m.tone(warn);
+  .dot {
+    background: var(--warn-dot);
+  }
+}
+.error {
+  @include m.tone(error);
+  .dot {
+    background: var(--error-dot);
+  }
+}
+.neutral {
+  @include m.tone(neutral);
+  .dot {
+    background: var(--neutral-dot);
+  }
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: 280px;
+  padding: var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: 13px;
+  dt {
+    color: var(--text-3);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+.problem {
+  font-size: 13px;
+  color: var(--text-2);
+}

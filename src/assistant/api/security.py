@@ -5,7 +5,9 @@
   web page in the browser from reaching the API through DNS tricks ("DNS rebinding").
 * Token: every /api request needs "Authorization: Bearer <token>", the ASSISTANT_API_TOKEN from
   .env. It is compared in constant time (no timing hints). There are no users or roles.
-* No CORS headers are sent, so scripts on other websites cannot read the answers.
+* CORS headers go only to the pages listed in `cors_origins` (UI M1: the Lumi frontend while it is
+  developed), and only pages on this computer can be listed. Scripts on other websites cannot read
+  the answers.
 * Rate limit: a token bucket per client. Size limit: requests bigger than max_request_kb are refused
   before they are read into memory.
 """

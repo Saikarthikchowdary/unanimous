@@ -73,6 +73,9 @@ class Settings(BaseModel):
     trash_days: int = Field(default=30, ge=1, le=365)
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1024, le=65535)
+    # UI M1: web pages that may call the API from the browser (the Lumi frontend's address). Only pages on
+    # this computer are accepted; the built frontend served by the API itself needs no entry.
+    cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
     # --- M3: local API ---
     workspaces: dict[str, Path] = {}         # name -> folder the assistant may touch (nothing else)
     hooks: list[HookConfig] = []
@@ -169,6 +172,16 @@ class Settings(BaseModel):
         if self.kb_chunk_overlap >= self.kb_chunk_chars // 2:
             raise ValueError("kb_chunk_overlap must be less than half of kb_chunk_chars")
         return self
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _local_origins(cls, values: list[str]) -> list[str]:
+        for value in values:
+            match = re.fullmatch(r"https?://(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?", value)
+            if not match:
+                raise ValueError(f"{value!r}: only pages on this computer are allowed, "
+                                 "e.g. 'http://127.0.0.1:5173' (scheme, host and port, no path)")
+        return values
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -279,6 +292,23 @@ def _merge_layers(config_file, env_file, overrides) -> tuple[dict, dict]:
             merged[key] = value
             origin[key] = source_name
     return merged, origin
+
+
+def check_file_values(file_values: dict, env_file=".env", overrides=None) -> dict[str, str]:
+    """UI M1: would these config-file values give valid settings (with .env, the environment and
+    overrides on top, as at start-up)? Returns {setting: problem}; empty when all is well."""
+    merged = dict(file_values)
+    for values in (_pick_env(dotenv_values(env_file)), _pick_env(os.environ), dict(overrides or {})):
+        merged.update(values)
+    try:
+        Settings(**merged)
+    except ValidationError as exc:
+        problems = {}
+        for error in exc.errors():
+            name = str(error["loc"][0]) if error["loc"] else "_"
+            problems.setdefault(name, error["msg"].removeprefix("Value error, "))
+        return problems
+    return {}
 
 
 def setting_sources(config_file="config.toml", env_file=".env", overrides=None) -> dict:

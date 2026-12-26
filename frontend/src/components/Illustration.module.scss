@@ -1,0 +1,36 @@
+.ill {
+  display: block;
+}
+.halo {
+  fill: var(--primary-soft);
+}
+.spot {
+  fill: var(--p300);
+}
+.line {
+  fill: none;
+  stroke: var(--p700);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.card {
+  fill: var(--bg-surface);
+}
+.fill {
+  fill: var(--p700);
+}
+.okFill {
+  fill: var(--p500);
+  stroke: none;
+}
+.alert {
+  stroke: var(--error-dot);
+}
+.alertFill {
+  fill: var(--warn-dot);
+  stroke: none;
+}
+.white {
+  stroke: #fff;
+}
