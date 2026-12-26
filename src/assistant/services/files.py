@@ -47,6 +47,7 @@ class FileService:
             if size > self.max_read_bytes:
                 raise InvalidInput(f"{path!r} is too large to read here ({size} bytes, limit {self.max_read_bytes})")
             data = target.read_bytes()
+            self.boundary.note_read("files", workspace, path)
             try:
                 text = data.decode("utf-8-sig")
             except UnicodeDecodeError:

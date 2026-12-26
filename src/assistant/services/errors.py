@@ -66,3 +66,13 @@ class LLMRequestRejected(ServiceError):
 class KnowledgeUnavailable(ServiceError):
     """Document search cannot run: the local models are not on this computer yet (the message says how)."""
     code = "knowledge_unavailable"
+
+
+class BlockedByRule(ServiceError):
+    """UI M8: a rule says this may not be done."""
+    code = "blocked_by_rule"
+
+
+class NeedsApproval(ServiceError):
+    """UI M8: a rule says the user must approve this first; an approval is waiting."""
+    code = "needs_approval"

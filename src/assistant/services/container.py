@@ -53,6 +53,8 @@ class Services:
     # ---- M7 ----
     runs: object = None                  # multi-step runs: start, resume, replay, branch, compare
     meetings: object = None              # analysed meetings, commitments, trends
+    # ---- UI M8 ----
+    trust: object = None                 # rules, dry run, approvals, audit, alerts, hidden details, export/erase
 
     def search(self, text: str, kinds=None, limit: int = 20) -> list[dict]:
         return self.store.search(text, kinds=kinds, limit=limit)
@@ -111,6 +113,12 @@ def build_services(settings: Settings, store, background_hooks: bool = True, *, 
 
     services.runs = RunService(services, settings_provider, Path(settings.data_dir) / "runs.db")
     services.meetings = MeetingService(services)
+    from assistant.services.trust import TrustService
+
+    services.trust = TrustService(services, settings_provider)
+    boundary.on_refused = lambda workspace, relative: services.trust.file_refused(
+        "files", f"{workspace}/{relative}")
+    boundary.on_read = services.trust.file_read
     jobs.add_dead_listener(dead_job_listener(services))
     return services
 

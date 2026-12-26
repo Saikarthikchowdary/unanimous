@@ -33,6 +33,10 @@ export interface BackendStatus {
   /** Exact decimal as text, e.g. "0.4213" (never a float). */
   cost_today_usd: string;
   today: string;
+  /** UI M8: dry run is on (a banner on every screen) */
+  dry_run?: boolean;
+  /** UI M8: actions waiting for the user */
+  pending_approvals?: number;
 }
 
 export type SettingSource = 'default' | 'file' | '.env' | 'environment' | 'command line';
@@ -929,4 +933,122 @@ export interface MemoryWhy {
   memory: Memory;
   history: { version: number; action: string; by: string; at: string; changed: string[] }[];
   you_can: string[];
+}
+
+// ---------- UI M8: safety, control and trust ----------
+
+export type RuleAction = 'read' | 'write' | 'delete' | 'send' | 'spend';
+export type RuleDecision = 'allow' | 'ask' | 'block';
+
+export interface TrustRule {
+  id: string;
+  /** an assistant's name, or "*" for all */
+  who: string;
+  action: RuleAction;
+  where: string;
+  decision: RuleDecision;
+  limit_usd: string | null;
+  text?: string;
+}
+
+export interface TrustRules {
+  rules: TrustRule[];
+  approval_timeout_seconds: number;
+  version: number;
+  changed_at: string;
+  actions: Record<RuleAction, string>;
+  decisions: Record<RuleDecision, string>;
+  assistants: string[];
+  summary: { daily_spend_limit_usd: string | null; folders: string[] };
+}
+
+export interface RuleTestResult {
+  decision: RuleDecision;
+  rule_id: string;
+  rule: string;
+  reason: string;
+  this_rule_decided: boolean;
+}
+
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
+
+export interface Approval {
+  id: string;
+  assistant: string;
+  tool: string;
+  action: RuleAction;
+  args: Record<string, unknown>;
+  preview: string;
+  asked_by_user: string;
+  rule_id: string;
+  rule_text: string;
+  risk: 'low' | 'medium' | 'high';
+  conversation_id: string | null;
+  status: ApprovalStatus;
+  result: string;
+  created_at: string;
+  expires_at: string;
+  decided_at: string | null;
+  seconds_left: number;
+}
+
+export type AuditDecision =
+  'allowed' | 'failed' | 'asked' | 'approved' | 'denied' | 'expired' | 'blocked' | 'would_do' | 'done';
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  decision: AuditDecision;
+  rule: string;
+  details: Record<string, unknown>;
+}
+
+export interface AuditPage {
+  items: AuditEntry[];
+  total: number;
+  next_before_id: number | null;
+  actors: string[];
+}
+
+export interface AuditVerify {
+  ok: boolean;
+  checked: number;
+  problems: { id: number; problem: string }[];
+  first_bad: { id: number; problem: string } | null;
+}
+
+export interface HiddenItem {
+  id: string;
+  kind: 'EMAIL' | 'PHONE' | 'CARD' | 'IBAN' | 'ACCOUNT';
+  label: string;
+  value: string;
+  unhidden: boolean;
+  may_unhide: boolean;
+  created_at: string;
+}
+
+export interface HiddenConversation {
+  conversation_id: string;
+  title: string;
+  items: HiddenItem[];
+  you_wrote: string;
+  model_saw: string;
+}
+
+export interface TrustAlert {
+  id: string;
+  kind: 'spend' | 'files';
+  severity: 'warn' | 'error';
+  title: string;
+  detail: string;
+  at: string;
+  dismissed: boolean;
+}
+
+export interface DataSummary {
+  counts: Record<string, number>;
+  confirm_word: string;
 }

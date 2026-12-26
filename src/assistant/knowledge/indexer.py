@@ -219,6 +219,7 @@ class Indexer:
             target = self.boundary.resolve(source["workspace"], path)
             data = target.read_bytes()
             after = target.stat()
+            self.boundary.note_read("knowledge", source["workspace"], path)
         except (ServiceError, OSError):
             return "gone"                                    # deleted meanwhile: the next run removes it
         if (after.st_size, after.st_mtime_ns) != (stat.st_size, stat.st_mtime_ns) or len(data) != after.st_size:

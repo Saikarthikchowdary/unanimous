@@ -7,6 +7,7 @@ import { jobsHandlers } from './fakeJobs';
 import { llmHandlers } from './fakeLlm';
 import { knowledgeHandlers } from './fakeKnowledge';
 import { workflowHandlers } from './fakeWorkflows';
+import { tr, trustHandlers } from './fakeTrust';
 
 const authed = (request: Request) => request.headers.get('Authorization') === `Bearer ${TOKEN}`;
 const refused = () =>
@@ -19,7 +20,13 @@ const refused = () =>
 export const handlers = [
   http.get(`${BACKEND}/health`, () => HttpResponse.json({ status: 'ok' })),
   http.get(`${BACKEND}/api/v2/status`, ({ request }) =>
-    authed(request) ? HttpResponse.json(status()) : refused(),
+    authed(request)
+      ? HttpResponse.json({
+          ...status(),
+          dry_run: tr.dryRun,
+          pending_approvals: tr.approvals.filter((a) => a.status === 'pending').length,
+        })
+      : refused(),
   ),
   http.get(`${BACKEND}/api/v2/settings`, ({ request }) =>
     authed(request) ? HttpResponse.json(settingsView(), { headers: { ETag: '"v1"' } }) : refused(),
@@ -34,6 +41,7 @@ export const server = setupServer(
   ...llmHandlers,
   ...knowledgeHandlers,
   ...workflowHandlers,
+  ...trustHandlers,
 );
 
 /** Every URL the app asked for during a test. */

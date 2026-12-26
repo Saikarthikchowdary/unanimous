@@ -25,6 +25,7 @@ from assistant.api.routes.llm import build_llm_router
 from assistant.api.routes.knowledge import build_knowledge_router
 from assistant.api.routes.workflows import build_workflow_router
 from assistant.api.routes.system import API_VERSION, build_system_router
+from assistant.api.routes.trust import build_trust_router
 from assistant.api.routes.v import build_router
 from assistant.api.security import BodySizeLimit, RateLimiter, host_is_local, raise_if_rate_limited
 from assistant.api.streams import install_websocket
@@ -79,6 +80,7 @@ def create_app(services: Services, settings_provider, api_token: str, settings_s
     app.include_router(build_knowledge_router(), prefix="/api/v2")       # M6: v2 only
     app.include_router(build_workflow_router(), prefix="/api/v2")        # M7: v2 only
     app.include_router(build_system_router(), prefix="/api/v2")          # UI M1: status, settings
+    app.include_router(build_trust_router(), prefix="/api/v2")           # UI M8: rules, approvals, audit
     install_websocket(app)
     app.add_middleware(BodySizeLimit, limit_bytes=lambda: settings_provider().max_request_kb * 1024)
 

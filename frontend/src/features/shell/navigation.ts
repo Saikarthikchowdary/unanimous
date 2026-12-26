@@ -45,6 +45,7 @@ export const NAV: NavGroup[] = [
       { path: '/rules', label: 'Rules', icon: 'sliders-horizontal', milestone: 8 },
       { path: '/audit', label: 'Audit', icon: 'scroll-text', milestone: 8 },
       { path: '/memory', label: 'Memory', icon: 'brain', milestone: 7 },
+      { path: '/privacy', label: 'Privacy & data', icon: 'lock', milestone: 8 },
     ],
   },
   {
@@ -58,6 +59,6 @@ export const NAV: NavGroup[] = [
 ];
 
 /** Screens that exist in this build. */
-export const BUILT = 7;
+export const BUILT = 8;
 
 export const ALL_ITEMS = NAV.flatMap((group) => group.items);

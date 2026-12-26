@@ -48,6 +48,18 @@ const RunView = lazy(() => import('./features/runs/RunView').then((m) => ({ defa
 const CompareView = lazy(() =>
   import('./features/runs/CompareView').then((m) => ({ default: m.CompareView })),
 );
+const ApprovalsScreen = lazy(() =>
+  import('./features/trust/ApprovalsScreen').then((m) => ({ default: m.ApprovalsScreen })),
+);
+const RulesScreen = lazy(() =>
+  import('./features/trust/RulesScreen').then((m) => ({ default: m.RulesScreen })),
+);
+const AuditScreen = lazy(() =>
+  import('./features/trust/AuditScreen').then((m) => ({ default: m.AuditScreen })),
+);
+const PrivacyScreen = lazy(() =>
+  import('./features/trust/PrivacyScreen').then((m) => ({ default: m.PrivacyScreen })),
+);
 const MemoryScreen = lazy(() =>
   import('./features/memory/MemoryScreen').then((m) => ({ default: m.MemoryScreen })),
 );
@@ -109,6 +121,10 @@ export function App() {
               <Route path="/runs/:runId" element={<RunView />} />
               <Route path="/runs/:runId/compare/:otherId" element={<CompareView />} />
               <Route path="/memory" element={<MemoryScreen />} />
+              <Route path="/approvals" element={<ApprovalsScreen />} />
+              <Route path="/rules" element={<RulesScreen />} />
+              <Route path="/audit" element={<AuditScreen />} />
+              <Route path="/privacy" element={<PrivacyScreen />} />
               <Route path="/usage" element={<UsageScreen />} />
               <Route path="/calendar" element={<CalendarScreen />} />
               <Route path="/files" element={<FilesScreen />} />

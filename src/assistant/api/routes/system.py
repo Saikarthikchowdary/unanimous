@@ -245,6 +245,9 @@ def build_system_router() -> APIRouter:
                     "key_env": "ANTHROPIC_API_KEY",
                     "default_model": catalog.default_model() if catalog else None},
             "cost_today_usd": cost_today, "today": today.isoformat(),
+            # UI M8: the dry-run banner and the approvals badge
+            "dry_run": svc.trust.dry_run()["on"] if getattr(svc, "trust", None) else False,
+            "pending_approvals": len(svc.trust.approvals("pending")) if getattr(svc, "trust", None) else 0,
         })
 
     @router.get("/settings", tags=["meta"], summary="Every setting, where it comes from, and when a change applies")

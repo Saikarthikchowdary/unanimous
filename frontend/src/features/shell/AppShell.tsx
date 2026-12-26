@@ -6,6 +6,8 @@ import { Logo, LogoMark } from '../../components/Logo';
 import { SkeletonRows } from '../../components/Panel';
 import { formatUsd } from '../../lib/money';
 import { ALL_ITEMS, BUILT, NAV } from './navigation';
+import { ApprovalPopup } from '../trust/ApprovalPopup';
+import { DryRunBanner } from '../trust/DryRunBanner';
 import { BannerSlot } from './BannerSlot';
 import { StatusPill } from './StatusPill';
 import { useConnectionMonitor } from './useConnectionMonitor';
@@ -91,6 +93,8 @@ export function AppShell() {
           </div>
         </header>
         <BannerSlot status={status.data} onRetry={retry} />
+        <DryRunBanner status={status.data} />
+        {status.data && (health === 'connected' || health === 'slow') ? <ApprovalPopup /> : null}
         <main id="main" className={styles.content} tabIndex={-1}>
           <Suspense fallback={<SkeletonRows rows={4} label="Loading" />}>
             <Outlet />

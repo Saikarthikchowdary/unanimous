@@ -42,6 +42,9 @@ class ToolContext:
     conflicts: list = field(default_factory=list)            # M6: contradictions shown to the model
     searches: list = field(default_factory=list)             # UI M6: each document search and whether it found enough
     user_text: str = ""                                      # M7: the user's words this turn (a memory's source)
+    would_do: list = field(default_factory=list)             # UI M8: dry run - what would have been done
+    waiting: list = field(default_factory=list)              # UI M8: actions waiting for the user's approval
+    approved: bool = False                                   # UI M8: running an action the user approved
 
     @property
     def actor(self) -> str:

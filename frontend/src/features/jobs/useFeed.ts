@@ -28,7 +28,10 @@ type Tag =
   | 'Run'
   | 'Meeting'
   | 'Task'
-  | 'Memory';
+  | 'Memory'
+  | 'Approval'
+  | 'Audit'
+  | 'Status';
 
 const TAGS_FOR: Record<string, Tag[]> = {
   job: ['Job', 'Knowledge'],
@@ -40,6 +43,9 @@ const TAGS_FOR: Record<string, Tag[]> = {
   notification: ['Notification'],
   run: ['Run', 'Meeting', 'Task'],
   memory: ['Memory'],
+  approval: ['Approval', 'Status'],
+  audit: ['Audit'],
+  trust: ['Status', 'Audit'],
 };
 const ALL_TAGS: Tag[] = [
   'Job',
@@ -53,6 +59,9 @@ const ALL_TAGS: Tag[] = [
   'Meeting',
   'Task',
   'Memory',
+  'Approval',
+  'Audit',
+  'Status',
 ];
 
 export const FEED_BATCH_MS = 400;

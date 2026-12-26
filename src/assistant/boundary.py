@@ -48,6 +48,8 @@ def is_hidden(name: str) -> bool:
 
 class Boundary:
     def __init__(self, workspaces: dict[str, Path]):
+        self.on_refused = None            # UI M8: told when a path tries to leave its folder (audit, alerts)
+        self.on_read = None               # UI M8: told when a file is read (counted for the file-access alert)
         self.replace(workspaces)
 
     def replace(self, workspaces: dict[str, Path]) -> None:
@@ -119,12 +121,18 @@ class Boundary:
             raise not_found                                       # rule 3: hidden == not there
         target = root.joinpath(*parts).resolve()                  # follows symlinks / junctions
         if not is_inside(target, root):
+            if self.on_refused is not None:
+                self.on_refused(workspace, "/".join(parts))
             raise not_found                                       # rule 2 + 3
         if any(is_hidden(part) for part in target.relative_to(root).parts):
             raise not_found                                       # a link that leads to a hidden item
         if must_exist and not target.exists():
             raise not_found
         return target
+
+    def note_read(self, actor: str, workspace: str, relative: str) -> None:
+        if self.on_read is not None:
+            self.on_read(actor, f"{workspace}/{relative}")
 
     def relative(self, workspace: str, path: Path) -> str:
         return path.relative_to(self.root(workspace)).as_posix()

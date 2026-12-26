@@ -19,6 +19,7 @@ from assistant.storage.repository import (
     TaskRepository, WorkflowRepository,
 )
 from assistant.storage.schedules import NotificationStore, ScheduleStore
+from assistant.storage.trust import TrustStore
 from assistant.storage.uploads import UploadStore
 
 __all__ = ["DataStore", "open_store", "ConflictError", "DataValidationError", "NotFoundError", "StorageError"]
@@ -49,6 +50,7 @@ class DataStore:
         self.knowledge = KnowledgeStore(db)           # M6: documents, passages, vectors, contradictions
         self.runs = RunStore(db)                      # M7: runs of the multi-step assistants
         self.meetings = MeetingStore(db)              # M7: meetings, commitments, forgotten facts
+        self.trust = TrustStore(db)                   # UI M8: rules, approvals, audit, hidden details
 
     def fingerprint(self, *tables: str) -> tuple:
         """Changes whenever anything in these tables changes (M4 caching): each table's change

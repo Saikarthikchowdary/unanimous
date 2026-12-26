@@ -19,11 +19,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from assistant.services.errors import (
     Conflict, InvalidInput, KnowledgeUnavailable, LLMRequestRejected, LLMUnavailable, NotFound, PreconditionFailed,
-    PreconditionRequired, ServiceError,
+    PreconditionRequired, ServiceError, BlockedByRule, NeedsApproval,
 )
 
 STATUS_FOR = {NotFound: 404, InvalidInput: 422, Conflict: 409, PreconditionFailed: 412, PreconditionRequired: 428,
-              LLMUnavailable: 503, LLMRequestRejected: 502, KnowledgeUnavailable: 503}
+              LLMUnavailable: 503, LLMRequestRejected: 502, KnowledgeUnavailable: 503,
+              BlockedByRule: 403, NeedsApproval: 409}
 CODE_FOR_STATUS = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
                    405: "method_not_allowed", 409: "conflict", 412: "precondition_failed",
                    413: "payload_too_large", 415: "unsupported_media_type", 422: "validation_error",

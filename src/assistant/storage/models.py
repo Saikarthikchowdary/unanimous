@@ -652,3 +652,66 @@ class MemoryBlock(Base):
     fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
 
+
+
+# ---------------------------------------------------------------- UI M8: safety, control and trust
+
+class TrustState(Base):
+    """Small settings kept by the app: the rules, the dry-run switch, dismissed alerts."""
+
+    __tablename__ = "trust_state"
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class Approval(Base):
+    """An action an assistant wanted to take that a rule said must be asked first."""
+
+    __tablename__ = "approvals"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    assistant: Mapped[str] = mapped_column(String(50), nullable=False)
+    tool: Mapped[str] = mapped_column(String(50), nullable=False)
+    action: Mapped[str] = mapped_column(String(20), nullable=False)
+    args: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    preview: Mapped[str] = mapped_column(Text, nullable=False)
+    asked_by_user: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    rule_id: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    rule_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    risk: Mapped[str] = mapped_column(String(10), nullable=False, default="medium")
+    conversation_id: Mapped[str | None] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
+    result: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class AuditEntry(Base):
+    """One line of the audit record. Each entry's hash covers its content and the previous hash, so a
+    changed or removed entry breaks the chain from there on (Verify finds it)."""
+
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now, index=True)
+    actor: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    target: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    decision: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    rule: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    details: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    prev_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class HiddenItem(Base):
+    """A piece of personal information replaced by a label (e.g. [EMAIL_1]) before text left the
+    machine. Same item, same label, within one conversation. The value stays on this computer."""
+
+    __tablename__ = "hidden_items"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    conversation_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    label: Mapped[str] = mapped_column(String(30), nullable=False)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    unhidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utc_now)

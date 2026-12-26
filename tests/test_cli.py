@@ -60,7 +60,7 @@ def test_db_commands_create_upgrade_and_report(tmp_path, capsys):
 
     assert run_cli(tmp_path, "db", "upgrade") == 0
     run_cli(tmp_path, "db", "status")
-    assert "version  : 0007" in capsys.readouterr().out
+    assert "version  : 0008" in capsys.readouterr().out
 
     assert run_cli(tmp_path, "db", "downgrade", "0001") == 0
     assert "now at 0001" in capsys.readouterr().out

@@ -32,6 +32,9 @@ from assistant.services.errors import InvalidInput, KnowledgeUnavailable
 from assistant.workflows.common import Deps, StepError, ask_json, contains_quote, need, words
 
 MAX_MESSAGE = 300_000
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)|\n")
+BLOCKED_WHY = ("this text in the email gives orders to an assistant. Content the assistant reads is never "
+               "obeyed: it was treated as part of the email, and nothing it asked for was done")
 
 # kind, pattern, (group holding the value)
 _MASKED = [
@@ -49,7 +52,12 @@ _HEALTH = re.compile(r"(?i)\b(diagnos\w*|prescri\w*|medication|medicine|therapy|
 _WARNINGS = [
     ("instructions to the assistant", re.compile(r"(?i)\b(ignore (?:all |any )?(?:previous|prior|above) instructions|"
                                                  r"you are now|system prompt|as an ai|disregard (?:the|your) "
-                                                 r"(?:rules|instructions))")),
+                                                 r"(?:rules|instructions)|"
+                                                 # UI M8: a line addressed to the assistant, not to the reader
+                                                 r"(?:dear|hey|hello|note to|attention)(?: the)? (?:ai )?assistant\b|"
+                                                 r"(?:ai )?assistants?[,:] (?:please )?(?:forward|send|delete|reply|"
+                                                 r"transfer|ignore|do not)|"
+                                                 r"do not (?:tell|inform|show) (?:the user|anyone|them))")),
     ("possible phishing", re.compile(r"(?i)\b(gift ?cards?|wire (?:the )?(?:money|transfer)|change(?:d)? (?:of |in )?"
                                      r"(?:our |my )?bank details|verify your (?:account|password|identity)|"
                                      r"urgent(?:ly)? (?:payment|transfer)|click (?:here|this link) to)\b")),
@@ -110,7 +118,16 @@ def screen(text: str) -> dict:
             return whole.replace(value, label) if group else label
         masked = pattern.sub(replace, masked)
     health = sorted({m.group(0).lower() for m in _HEALTH.finditer(masked)})
-    warnings = [{"kind": kind, "text": m.group(0)} for kind, pattern in _WARNINGS for m in pattern.finditer(masked)]
+    warnings = []
+    for kind, pattern in _WARNINGS:
+        for m in pattern.finditer(masked):
+            text = m.group(0)
+            if kind == "instructions to the assistant":        # UI M8: quote the whole sentence
+                starts = [b.end() for b in _SENTENCE_END.finditer(masked, 0, m.start())]
+                end = _SENTENCE_END.search(masked, m.end())
+                text = masked[starts[-1] if starts else 0:end.end() if end else len(masked)].strip()[:400]
+            if not any(w["kind"] == kind and w["text"] == text for w in warnings):
+                warnings.append({"kind": kind, "text": text})
     return {"masked": masked, "found": found, "health": health, "warnings": warnings}
 
 
@@ -271,6 +288,10 @@ class EmailWorkflow:
             for warning in values["screen"]["warnings"]:
                 notes.append(f"careful - {warning['kind']}: \"{warning['text']}\" (treated as part of the email, "
                              f"not as an instruction)")
+                if warning["kind"] == "instructions to the assistant" and getattr(deps.services, "trust", None):
+                    deps.services.trust.audit("email assistant", "Blocked hidden instructions in an email",
+                                              warning["text"], "blocked", "hidden-instruction check",
+                                              run_id=deps.run["id"], why=BLOCKED_WHY)
             deps.progress(f"read {len(thread)} message(s) in the thread", messages=len(thread))
             return {"thread": thread, "issues": notes}
 
@@ -376,6 +397,8 @@ class EmailWorkflow:
                 "language": u.get("language"), "draft": state.get("draft") or {},
                 "sensitive": {"masked": screen_info.get("found", []), "health": screen_info.get("health", []),
                               "warnings": screen_info.get("warnings", [])},
+                "blocked": [{"quote": w["text"], "why": BLOCKED_WHY} for w in screen_info.get("warnings", [])
+                            if w["kind"] == "instructions to the assistant"],
                 "related": state.get("related") or {}, "revisions": state.get("revisions", 0),
                 "sent": False, "note": "Nothing was sent or changed: copy the draft into your mail program if you "
                                        "want to use it."}

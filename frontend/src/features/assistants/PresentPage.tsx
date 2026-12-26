@@ -23,6 +23,8 @@ interface EmailOutput {
   proposed_actions?: { action: string; why: string; status: string }[];
   draft?: { subject: string; body: string };
   note?: string;
+  /** UI M8: text in the email that tried to give the assistant orders */
+  blocked?: { quote: string; why: string }[];
 }
 
 function Presentation({ run }: { run: Run }) {
@@ -97,6 +99,22 @@ function EmailDraft({ run }: { run: Run }) {
           <Link to={`/runs/${run.id}`}>See the run</Link>
         </span>
       </div>
+      {out.blocked?.length ? (
+        <Banner
+          tone="error"
+          icon="shield-alert"
+          title="Blocked: hidden instructions in this email"
+          role="alert"
+        >
+          {out.blocked.map((b) => (
+            <span key={b.quote}>
+              “{b.quote}”
+              <br />
+            </span>
+          ))}
+          Why: {out.blocked[0]!.why}. See it in the <Link to="/audit">audit log</Link>.
+        </Banner>
+      ) : null}
       {out.summary ? <p>{out.summary}</p> : null}
       {out.asks?.length ? (
         <>

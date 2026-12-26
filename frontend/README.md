@@ -35,7 +35,7 @@ The backend only accepts browser calls from the addresses in `cors_origins` (def
 src/
   api/          the one way to call the backend: client.ts (token, timeout, cancel, errors),
                 problems.ts (plain-words errors), types.ts (hand-written), lumiApi.ts (RTK Query);
-                one file of endpoints per area, e.g. workflowsApi.ts (runs, meetings, memory)
+                one file of endpoints per area, e.g. workflowsApi.ts (runs, meetings, memory), trustApi.ts (M8)
   app/          store, typed hooks, theme, crash boundary
   components/   our own building blocks: Button, Field, Banner, Badge, Dialog, Toaster, Panel, Icon, Logo,
                 SafeMarkdown (model text shown safely), LineChart
@@ -54,6 +54,7 @@ src/
     runs/       UI M7: runs list, the timeline (timeline.ts: parallel parts), resume, replay, branch, compare
     assistants/ UI M7: meeting notes and trends, the presentation in a sandboxed frame (sandbox.ts), email drafts
     memory/     UI M7: memory search, edit, delete, merged / dropped / conflicts, "why do you know this?"
+    trust/      UI M8: approval pop-up, dry-run banner, approvals, rules, audit log + Verify, privacy & data
   lib/          money (exact decimal text), relative time, time zones (tz.ts), our calendar helper
                 (calendar.ts), repeat rules (rrule.ts), line diff and merge (diff.ts), SSE reader (sse.ts),
                 once-per-frame text buffer (frameBuffer.ts), resumable uploads (uploader.ts),

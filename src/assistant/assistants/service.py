@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.tools import StructuredTool
 
 from assistant import observability
 from assistant.assistants import context as ctxmod
@@ -112,7 +113,55 @@ class AssistantService:
             tools += document_tools(ctx, research=True)
         elif name == "tables":
             tools += table_tools(ctx) + document_tools(ctx)
-        return tools
+        return self._guard(ctx, tools)
+
+    def _guard(self, ctx: ToolContext, tools: list) -> list:
+        """UI M8: every tool goes through here. Labels like [EMAIL_1] in the model's arguments become the
+        real values again (the work is done on this computer), what the tool says back is hidden again
+        before the model sees it, and writes and deletes are checked against the rules first."""
+        trust = getattr(self.services, "trust", None)
+        if trust is None:
+            return tools
+        from assistant.services.trust import TOOL_ACTIONS
+
+        vault = trust.vault
+        guarded = []
+        for tool in tools:
+            def run(_inner=tool.func, _name=tool.name, **kwargs):
+                args = vault.unmask_value(ctx.conversation_id, kwargs)
+                if _name in TOOL_ACTIONS:
+                    out = trust.gate(ctx, _name, args, lambda: _inner(**args))
+                else:
+                    out = _inner(**args)
+                return vault.mask(ctx.conversation_id, out) if isinstance(out, str) else out
+
+            guarded.append(StructuredTool.from_function(func=run, name=tool.name, description=tool.description,
+                                                        args_schema=tool.args_schema))
+        return guarded
+
+    def run_approved(self, approval: dict) -> str:
+        """UI M8: the user approved an action an assistant asked for: do it now, as that assistant."""
+        settings = self.settings()
+        conversation_id = approval.get("conversation_id")
+        conversations = self.store.conversations
+        previous = []
+        if conversation_id:
+            previous = [a for m in conversations.messages(conversation_id) if m["role"] == "assistant"
+                        for a in (m.get("data") or {}).get("actions") or []]
+        ctx = ToolContext(self.services, approval["assistant"], settings.timezone,
+                          self.services.clock.now().astimezone(UTC), conversation_id, previous,
+                          user_text=approval.get("asked_by_user") or "")
+        ctx.approved = True
+        tool = next((t for t in self._tools(approval["assistant"], ctx) if t.name == approval["tool"]), None)
+        if tool is None:
+            raise InvalidInput(f"the {approval['assistant']} assistant has no tool {approval['tool']}")
+        result = tool.func(**approval["args"])
+        result = self.services.trust.vault.unmask(conversation_id, result)
+        if conversation_id:
+            conversations.add_message(conversation_id, "assistant", f"Approved by you: {result}",
+                                      data={"assistant": approval["assistant"], "actions": ctx.actions,
+                                            "approval_id": approval["id"]})
+        return result
 
     def _about_user(self, name: str) -> str:
         # M7: only facts that are active, sure enough (memory_min_confidence) and not past their end date
@@ -179,6 +228,9 @@ class AssistantService:
     def chat(self, name: str, text: str, conversation_id: str | None = None, *, model: str | None = None,
              confirm_model: bool = False, on_chunk=None, cancel: threading.Event | None = None) -> dict:
         self.spec(name)
+        trust = getattr(self.services, "trust", None)
+        if trust is not None:
+            trust.spend_check(name)          # UI M8: a spend rule may stop or ask before any model call
         text = (text or "").strip()
         if not text:
             raise InvalidInput("message: say something")
@@ -222,13 +274,26 @@ class AssistantService:
                                user_text=text)
         tools = self._tools(name, tool_ctx)
         system = self._system_prompt(name, prompt_text, summary, important, now.astimezone(zone))
+        # UI M8: personal details are replaced by labels in everything that leaves the machine
+        hide = (lambda t: trust.vault.mask(conversation_id, t)) if trust is not None else (lambda t: t)
+        hidden_before = len(trust.store.hidden(conversation_id)) if trust is not None else 0
+        system = hide(system)
         messages = []
         for message in kept:
             if message["role"] == "user":
-                messages.append(HumanMessage(message["content"]))
+                messages.append(HumanMessage(hide(message["content"])))
             else:
                 notes = ctxmod.action_notes(message)
-                messages.append(AIMessage(message["content"] + (f"\n{notes}" if notes else "")))
+                messages.append(AIMessage(hide(message["content"] + (f"\n{notes}" if notes else ""))))
+        if trust is not None:
+            hidden_now = trust.store.hidden(conversation_id)
+            if [i for i in hidden_now if not i["unhidden"]]:
+                warnings.append({"kind": "details_hidden", "message": f"{len(hidden_now)} personal detail(s) were "
+                                 f"replaced by labels before anything was sent; they are put back in the answer",
+                                 "new": len(hidden_now) - hidden_before})
+            if on_chunk is not None:
+                shown = on_chunk
+                on_chunk = lambda piece: shown(trust.vault.unmask(conversation_id, piece))  # noqa: E731
         explanation = {"history_messages": len(history), "sent_messages": len(kept), "dropped_messages": len(dropped),
                        "summary": summary_state, "kept_sentences": len(important), "tools": len(tools),
                        "system_prompt_tokens": ctxmod.estimate_tokens(system),
@@ -255,6 +320,8 @@ class AssistantService:
 
         final = next((m for m in reversed(result["messages"]) if isinstance(m, AIMessage)), None)
         reply = redact_text(message_text(final).strip()) if final is not None else ""
+        if trust is not None:
+            reply = trust.vault.unmask(conversation_id, reply)
         if not reply:
             reply = "Done." if tool_ctx.actions else "(no answer)"
         return self._save_reply(conversation_id, name, turn_id, prompt_version, tool_ctx, chat_model, reply,
@@ -268,7 +335,8 @@ class AssistantService:
                 "models": models, "model": models[-1] if models else None,
                 "fallback_used": any(r.fallback_used for r in results),
                 "request_ids": [r.request_id for r in results], "model_calls": len(results),
-                "cost_usd": money(cost), "actions": tool_ctx.actions}
+                "cost_usd": money(cost), "actions": tool_ctx.actions,
+                "would_do": tool_ctx.would_do, "waiting_for_approval": tool_ctx.waiting}
 
     @staticmethod
     def _sources(tool_ctx, reply: str, warnings: list) -> dict:
