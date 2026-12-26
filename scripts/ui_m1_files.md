@@ -1,6 +1,6 @@
 # UI M1 files for laptop2 (89 files, commit ae424ee)
 
-Easy way: paste `scripts/laptop2_ui_m1_bundle.py` into `ui_m1_bundle.py` in the project folder and run `python ui_m1_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m1_download.txt` also works.
+Easy way: paste `scripts/laptop2_ui_m1_bundle.py` into `ui_m1_bundle.py` in the project folder and run `python ui_m1_bundle.py` (it checks every file).
 
 After that: python -m pip install -e . ; then in the frontend folder: npm install ; npm run test ; npm run dev
 

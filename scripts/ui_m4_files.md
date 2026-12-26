@@ -1,6 +1,6 @@
 # UI M4 files for laptop2 (36 files, commit 3658cfd)
 
-Easy way: paste `scripts/laptop2_ui_m4_bundle.py` into `ui_m4_bundle.py` in the project folder and run `python ui_m4_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m4_download.txt` also works.
+Easy way: paste `scripts/laptop2_ui_m4_bundle.py` into `ui_m4_bundle.py` in the project folder and run `python ui_m4_bundle.py` (it checks every file).
 
 After that: cd frontend && npm install && npm test, then npm run dev and open /chat and /jobs
 

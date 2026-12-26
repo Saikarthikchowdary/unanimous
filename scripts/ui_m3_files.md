@@ -1,6 +1,6 @@
 # UI M3 files for laptop2 (44 files, commit 44c5e1f)
 
-Easy way: paste `scripts/laptop2_ui_m3_bundle.py` into `ui_m3_bundle.py` in the project folder and run `python ui_m3_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m3_download.txt` also works.
+Easy way: paste `scripts/laptop2_ui_m3_bundle.py` into `ui_m3_bundle.py` in the project folder and run `python ui_m3_bundle.py` (it checks every file).
 
 After that: cd frontend; npm install; npm run check; then start the backend and npm run dev, open http://127.0.0.1:5173, try Calendar and Files
 

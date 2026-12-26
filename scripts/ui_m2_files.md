@@ -1,6 +1,6 @@
 # UI M2 files for laptop2 (56 files, commit 3a9eb81)
 
-Easy way: paste `scripts/laptop2_ui_m2_bundle.py` into `ui_m2_bundle.py` in the project folder and run `python ui_m2_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m2_download.txt` also works.
+Easy way: paste `scripts/laptop2_ui_m2_bundle.py` into `ui_m2_bundle.py` in the project folder and run `python ui_m2_bundle.py` (it checks every file).
 
 After that: python -m pip install -e . ; then in the frontend folder: npm install ; npm run test ; npm run dev
 

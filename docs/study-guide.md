@@ -542,7 +542,7 @@ Use `python -m pytest`, not plain `pytest`. It always uses this project's own ve
 ### 6.4 The two laptops
 
 - This laptop builds and commits.
-- Laptop2 cannot clone. It copies raw files from GitHub, or uses the one-paste bundles in `scripts/laptop2_mN_bundle.py` and the download lists in `scripts/laptop2_mN_download.txt`.
+- Laptop2 cannot clone. It uses the one-paste bundles in `scripts/laptop2_mN_bundle.py` (the files are inside the script; nothing is downloaded).
 - The step-by-step manual checks are in `docs/m5-output-testing.md`, `m6-output-testing.md` and `m7-output-testing.md`.
 
 ---

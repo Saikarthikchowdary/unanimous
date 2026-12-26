@@ -1,6 +1,6 @@
 # UI M8 files for laptop2 (47 files, commit c8d94c7)
 
-Easy way: paste `scripts/laptop2_ui_m8_bundle.py` into `ui_m8_bundle.py` in the project folder and run `python ui_m8_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m8_download.txt` also works.
+Easy way: paste `scripts/laptop2_ui_m8_bundle.py` into `ui_m8_bundle.py` in the project folder and run `python ui_m8_bundle.py` (it checks every file).
 
 After that: Run the backend tests (pytest) and the frontend tests (cd frontend && npm test). Migration 0008 runs on the next start.
 

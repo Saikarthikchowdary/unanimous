@@ -1,6 +1,6 @@
 # UI M6 files for laptop2 (41 files, commit 0a6abc1)
 
-Easy way: paste `scripts/laptop2_ui_m6_bundle.py` into `ui_m6_bundle.py` in the project folder and run `python ui_m6_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m6_download.txt` also works.
+Easy way: paste `scripts/laptop2_ui_m6_bundle.py` into `ui_m6_bundle.py` in the project folder and run `python ui_m6_bundle.py` (it checks every file).
 
 After that: Backend: restart it (new knowledge endpoints). Frontend: cd frontend; npm install; npm test; npm run dev, then open Documents in the rail
 

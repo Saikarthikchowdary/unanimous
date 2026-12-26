@@ -1,6 +1,6 @@
 # M7 files for laptop2 (39 files, commit 10f71b6)
 
-Easy way: paste `scripts/laptop2_m7_bundle.py` into `m7_bundle.py` in the project folder and run `python m7_bundle.py` (it checks every file). After M7 is pushed, the one-line download in `scripts/laptop2_m7_download.txt` also works.
+Easy way: paste `scripts/laptop2_m7_bundle.py` into `m7_bundle.py` in the project folder and run `python m7_bundle.py` (it checks every file).
 
 - `README.md`
 - `config.example.toml`

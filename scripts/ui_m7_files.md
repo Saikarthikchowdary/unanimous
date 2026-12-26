@@ -1,6 +1,6 @@
 # UI M7 files for laptop2 (32 files, commit 6c8ec36)
 
-Easy way: paste `scripts/laptop2_ui_m7_bundle.py` into `ui_m7_bundle.py` in the project folder and run `python ui_m7_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m7_download.txt` also works.
+Easy way: paste `scripts/laptop2_ui_m7_bundle.py` into `ui_m7_bundle.py` in the project folder and run `python ui_m7_bundle.py` (it checks every file).
 
 After that: Backend: .venv\Scripts\python -m pytest tests/test_ui_m7_api.py -q. Frontend: cd frontend, npm install, npm test, npm run dev, then open Runs, Assistants (Meeting notes, Presentation & email) and Memory.
 

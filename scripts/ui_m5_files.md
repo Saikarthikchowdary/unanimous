@@ -1,6 +1,6 @@
 # UI M5 files for laptop2 (39 files, commit fe6b958)
 
-Easy way: paste `scripts/laptop2_ui_m5_bundle.py` into `ui_m5_bundle.py` in the project folder and run `python ui_m5_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m5_download.txt` also works.
+Easy way: paste `scripts/laptop2_ui_m5_bundle.py` into `ui_m5_bundle.py` in the project folder and run `python ui_m5_bundle.py` (it checks every file).
 
 After that: cd frontend; npm install (adds react-markdown and remark-gfm); npm test; npm run dev, then open Models, Assistants and Usage & cost from the rail
 
