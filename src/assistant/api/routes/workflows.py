@@ -9,8 +9,9 @@
                 GET  /runs/{id}/state?checkpoint_id=              the full state at a step (default: the latest)
                 POST /runs/{id}/resume                            continue a failed or cancelled run from its last step
                 POST /runs/{id}/cancel
-                POST /runs/{id}/replay {checkpoint_id, apply}     a new run from that step (a preview unless apply)
-                POST /runs/{id}/branch {checkpoint_id, changes}   a new run from that step with the state changed
+                POST /runs/{id}/replay {checkpoint_id, apply, model}   a new run from that step (a preview unless
+                                                                  apply; model: try another model)
+                POST /runs/{id}/branch {checkpoint_id, changes, model}  a new run from that step, state changed
                 GET  /runs/{id}/artifact                          the presentation file (self-contained HTML)
     meetings    GET  /meetings?series=, GET /meetings/trends?series=, GET /meetings/{id}
                 GET  /commitments?status=&series=, POST /commitments/{id}/close
@@ -54,6 +55,7 @@ class RunFork(Strict):
     checkpoint_id: str | None = Field(default=None, description="a step from GET /runs/{id}/steps; default: the first")
     apply: bool = False
     label: str = Field(default="", max_length=200)
+    model: str | None = Field(default=None, description="run again with this model (default: the same as before)")
 
 
 class RunBranch(RunFork):
@@ -133,13 +135,14 @@ def build_workflow_router() -> APIRouter:
                  summary="Run again from a step, as a new run (a preview unless apply=true)")
     def replay_run(request: Request, run_id: str, body: RunFork):
         return json_response(202, services(request).runs.replay(run_id, body.checkpoint_id, apply=body.apply,
-                                                                label=body.label))
+                                                                label=body.label, model=body.model))
 
     @router.post("/runs/{run_id}/branch", status_code=202, tags=["runs"],
                  summary="Run again from a step with part of the state changed, as a new run")
     def branch_run(request: Request, run_id: str, body: RunBranch):
         return json_response(202, services(request).runs.branch(run_id, body.checkpoint_id, body.changes,
-                                                                apply=body.apply, label=body.label))
+                                                                apply=body.apply, label=body.label,
+                                                                model=body.model))
 
     @router.get("/runs/{run_id}/artifact", tags=["runs"], summary="The file the run made (the presentation)")
     def run_artifact(request: Request, run_id: str, download: bool = False):

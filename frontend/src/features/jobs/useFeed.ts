@@ -17,7 +17,18 @@ import { useAppDispatch, useAppSelector } from '../../app/hooks';
 
 export type FeedState = 'connecting' | 'live' | 'reconnecting';
 
-type Tag = 'Job' | 'JobKind' | 'Schedule' | 'Notification' | 'Upload' | 'Event' | 'Knowledge';
+type Tag =
+  | 'Job'
+  | 'JobKind'
+  | 'Schedule'
+  | 'Notification'
+  | 'Upload'
+  | 'Event'
+  | 'Knowledge'
+  | 'Run'
+  | 'Meeting'
+  | 'Task'
+  | 'Memory';
 
 const TAGS_FOR: Record<string, Tag[]> = {
   job: ['Job', 'Knowledge'],
@@ -27,8 +38,22 @@ const TAGS_FOR: Record<string, Tag[]> = {
   briefing: ['Schedule', 'Notification'],
   schedule: ['Schedule'],
   notification: ['Notification'],
+  run: ['Run', 'Meeting', 'Task'],
+  memory: ['Memory'],
 };
-const ALL_TAGS: Tag[] = ['Job', 'JobKind', 'Schedule', 'Notification', 'Upload', 'Event', 'Knowledge'];
+const ALL_TAGS: Tag[] = [
+  'Job',
+  'JobKind',
+  'Schedule',
+  'Notification',
+  'Upload',
+  'Event',
+  'Knowledge',
+  'Run',
+  'Meeting',
+  'Task',
+  'Memory',
+];
 
 export const FEED_BATCH_MS = 400;
 export const backoff = (tries: number) => Math.min(30_000, 1000 * 2 ** tries);

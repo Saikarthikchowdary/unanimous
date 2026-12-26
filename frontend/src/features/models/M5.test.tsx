@@ -223,7 +223,9 @@ describe('Usage & cost', () => {
   it('totals are exact, the rows add up, and each call shows its tries', async () => {
     seedFallbackRequest('q1');
     const { user } = renderApp('/usage');
-    const stat = async (label: string) => (await screen.findByText(label)).parentElement as HTMLElement;
+    // the day chart also says "Today": the stat cards come first
+    const stat = async (label: string) =>
+      (await screen.findAllByText(label))[0]!.parentElement as HTMLElement;
     await waitFor(async () => expect(await stat('Today')).toHaveTextContent('Today$0.00138')); // exact, not $0.00
     await waitFor(async () => expect(await stat('This week')).toHaveTextContent('$0.42138'));
     await waitFor(async () => expect(await stat('This month')).toHaveTextContent('$0.42138'));

@@ -28,6 +28,9 @@ export const lumiApi = createApi({
     'Knowledge',
     'Conflict',
     'Eval',
+    'Run',
+    'Meeting',
+    'Memory',
   ],
   endpoints: (build) => ({
     getStatus: build.query<BackendStatus, void>({

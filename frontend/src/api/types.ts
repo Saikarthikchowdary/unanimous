@@ -762,3 +762,171 @@ export interface EvalRun {
     settings_changed: Record<string, [unknown, unknown]>;
   } | null;
 }
+
+// ---------- UI M7: runs, meetings, memory ----------
+
+export type RunStatus =
+  'queued' | 'running' | 'retrying' | 'cancelling' | 'succeeded' | 'partial' | 'failed' | 'cancelled';
+
+export interface Run {
+  id: string;
+  kind: 'meeting' | 'presentation' | 'email';
+  status: RunStatus;
+  mode: 'new' | 'replay' | 'branch';
+  thread_id: string;
+  parent_run_id: string | null;
+  from_checkpoint_id: string | null;
+  /** false: a preview - nothing was saved */
+  apply: boolean;
+  label: string;
+  variant: { model?: string };
+  input: Record<string, unknown>;
+  changes: Record<string, unknown> | null;
+  output: Record<string, unknown> | null;
+  issues: string[] | null;
+  progress: { steps?: string[]; model_calls?: number; cost_usd?: string; attempt?: number } | null;
+  error: string | null;
+  error_kind: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface RunPart {
+  index: number;
+  ok: boolean;
+  error: string | null;
+  kind: string | null;
+  attempts: number;
+}
+
+export interface RunStep {
+  number: number;
+  checkpoint_id: string;
+  /** the steps that had just finished at this point ("(start)" for the first) */
+  after: string[];
+  /** the steps that come next (several = side by side) */
+  next: string[];
+  created_at: string;
+  source: string | null;
+  keys: string[];
+  parts?: RunPart[];
+}
+
+export interface RunState {
+  run_id: string;
+  checkpoint_id: string;
+  next: string[];
+  values: Record<string, unknown>;
+}
+
+export interface CompareSide {
+  id: string;
+  label: string;
+  mode: Run['mode'];
+  status: RunStatus;
+  variant: { model?: string } | null;
+  issues: string[];
+  model_calls: number | null;
+  cost_usd: string | null;
+  steps: number;
+}
+
+export interface RunCompare {
+  kind: string;
+  first: CompareSide;
+  second: CompareSide;
+  sections: Record<string, { both: string[]; only_first: string[]; only_second: string[]; same: boolean }>;
+  identical: boolean;
+}
+
+export interface Statement {
+  speaker: string;
+  turn: number;
+  quote: string;
+  point?: string;
+}
+
+export interface Meeting {
+  id: string;
+  title: string;
+  held_on: string;
+  series: string;
+  participants: string[];
+  source: string;
+  summary: string;
+  decisions: { text: string; speaker: string; turn: number; quote: string }[];
+  topics: string[];
+  statements: Statement[];
+  run_id: string | null;
+}
+
+export interface Commitment {
+  id: string;
+  meeting_id: string;
+  text: string;
+  owner: string;
+  said_by: string;
+  quote: string;
+  due_phrase: string | null;
+  due_at: string | null;
+  status: 'open' | 'done';
+  mine: boolean;
+  task_id: string | null;
+  owner_history: { owner: string; until_turn: number; changed_by: string; quote: string }[];
+  seen_in: string[];
+}
+
+export interface MeetingDetail extends Meeting {
+  commitments: Commitment[];
+  by_person: Record<string, Statement[]>;
+}
+
+export interface MeetingTrends {
+  series: string[];
+  meetings: {
+    id: string;
+    title: string;
+    date: string;
+    decisions: string[];
+    topics: string[];
+    new_commitments: number;
+  }[];
+  topics: { topic: string; meetings: number; first: string; last: string }[];
+  recurring_topics: string[];
+  slipping: { id: string; text: string; owner: string; meetings: number }[];
+  owner_changes: { id: string; text: string; now: string; before: { owner: string }[] }[];
+  open: { id: string; text: string; owner: string; meetings_ago: number }[];
+}
+
+export type MemoryStatus = 'active' | 'needs_review' | 'merged' | 'superseded' | 'expired' | 'stale';
+
+export interface Memory {
+  id: string;
+  content: string;
+  category: string;
+  confidence: number;
+  source: string;
+  conversation_id: string | null;
+  pinned: boolean;
+  status: MemoryStatus;
+  subject: string;
+  source_ref: string | null;
+  source_quote: string;
+  confidence_reason: string;
+  valid_until: string | null;
+  superseded_by: string | null;
+  merged_from: { id: string; content: string; source_quote: string }[];
+  flags: { kind: string; other_id?: string; other?: string; on?: string }[];
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryWhy {
+  id: string;
+  answer: string;
+  memory: Memory;
+  history: { version: number; action: string; by: string; at: string; changed: string[] }[];
+  you_can: string[];
+}

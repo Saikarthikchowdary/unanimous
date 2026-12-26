@@ -34,6 +34,23 @@ const SchedulePage = lazy(() =>
 const ModelsScreen = lazy(() =>
   import('./features/models/ModelsScreen').then((m) => ({ default: m.ModelsScreen })),
 );
+const AssistantsLayout = lazy(() =>
+  import('./features/assistants/AssistantsLayout').then((m) => ({ default: m.AssistantsLayout })),
+);
+const MeetingsPage = lazy(() =>
+  import('./features/assistants/MeetingsPage').then((m) => ({ default: m.MeetingsPage })),
+);
+const PresentPage = lazy(() =>
+  import('./features/assistants/PresentPage').then((m) => ({ default: m.PresentPage })),
+);
+const RunsScreen = lazy(() => import('./features/runs/RunsScreen').then((m) => ({ default: m.RunsScreen })));
+const RunView = lazy(() => import('./features/runs/RunView').then((m) => ({ default: m.RunView })));
+const CompareView = lazy(() =>
+  import('./features/runs/CompareView').then((m) => ({ default: m.CompareView })),
+);
+const MemoryScreen = lazy(() =>
+  import('./features/memory/MemoryScreen').then((m) => ({ default: m.MemoryScreen })),
+);
 const AssistantsScreen = lazy(() =>
   import('./features/models/AssistantsScreen').then((m) => ({ default: m.AssistantsScreen })),
 );
@@ -83,7 +100,15 @@ export function App() {
               <Route path="/notes/:noteId" element={<NotesScreen />} />
               <Route path="/notes/:noteId/history" element={<NotesScreen history />} />
               <Route path="/models" element={<ModelsScreen />} />
-              <Route path="/assistants" element={<AssistantsScreen />} />
+              <Route path="/assistants" element={<AssistantsLayout />}>
+                <Route index element={<AssistantsScreen />} />
+                <Route path="meetings" element={<MeetingsPage />} />
+                <Route path="present" element={<PresentPage />} />
+              </Route>
+              <Route path="/runs" element={<RunsScreen />} />
+              <Route path="/runs/:runId" element={<RunView />} />
+              <Route path="/runs/:runId/compare/:otherId" element={<CompareView />} />
+              <Route path="/memory" element={<MemoryScreen />} />
               <Route path="/usage" element={<UsageScreen />} />
               <Route path="/calendar" element={<CalendarScreen />} />
               <Route path="/files" element={<FilesScreen />} />

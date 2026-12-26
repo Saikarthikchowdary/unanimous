@@ -129,16 +129,23 @@ class RunService:
         observability.record("run.queued", run_id=run["id"], kind=run["kind"], why=why, job_id=job["id"])
         return run
 
-    def replay(self, run_id: str, checkpoint_id: str | None = None, *, apply: bool = False, label: str = "") -> dict:
-        return self._fork(run_id, checkpoint_id, None, apply, label)
+    def replay(self, run_id: str, checkpoint_id: str | None = None, *, apply: bool = False, label: str = "",
+               model: str | None = None) -> dict:
+        return self._fork(run_id, checkpoint_id, None, apply, label, model)
 
-    def branch(self, run_id: str, checkpoint_id: str, changes: dict, *, apply: bool = False, label: str = "") -> dict:
+    def branch(self, run_id: str, checkpoint_id: str, changes: dict, *, apply: bool = False, label: str = "",
+               model: str | None = None) -> dict:
         if not changes:
             raise InvalidInput("a branch needs changes: the state values to change at that step")
-        return self._fork(run_id, checkpoint_id, changes, apply, label)
+        return self._fork(run_id, checkpoint_id, changes, apply, label, model)
 
-    def _fork(self, run_id: str, checkpoint_id: str | None, changes: dict | None, apply: bool, label: str) -> dict:
+    def _fork(self, run_id: str, checkpoint_id: str | None, changes: dict | None, apply: bool, label: str,
+              model: str | None = None) -> dict:
         origin = self.get(run_id)
+        if model is not None and self.store.llm.model(model) is None:
+            raise InvalidInput(f"unknown model {model!r}")
+        # UI M7 (gap U-B14): a replay can use another model - "replay it with a different setting"
+        variant = {**(origin.get("variant") or {}), "model": model} if model else (origin.get("variant") or {})
         if checkpoint_id is None:                       # replay from the very first step
             steps = self.steps(run_id)
             if not steps:
@@ -156,7 +163,7 @@ class RunService:
             "kind": origin["kind"], "status": "queued", "mode": "branch" if changes else "replay",
             "thread_id": origin["thread_id"], "parent_run_id": origin["id"], "from_checkpoint_id": checkpoint_id,
             "apply": apply, "label": label[:200] or f"{'branch' if changes else 'replay'} of {origin['id']}",
-            "variant": origin.get("variant") or {}, "input": origin["input"], "changes": changes or {}})
+            "variant": variant, "input": origin["input"], "changes": changes or {}})
         return self._queue(run, "branched" if changes else "replayed")
 
     def resume(self, run_id: str) -> dict:
@@ -320,9 +327,15 @@ class RunService:
                                                            else ["(start)"])
             if meta.get("source") == "update":
                 finished = ["(state changed by the user)"]
-            steps.append({"number": number, "checkpoint_id": snap.config["configurable"]["checkpoint_id"],
-                          "after": finished, "next": list(snap.next), "created_at": snap.created_at,
-                          "source": meta.get("source"), "keys": sorted(snap.values or {})})
+            step = {"number": number, "checkpoint_id": snap.config["configurable"]["checkpoint_id"],
+                    "after": finished, "next": list(snap.next), "created_at": snap.created_at,
+                    "source": meta.get("source"), "keys": sorted(snap.values or {})}
+            if len(finished) > 1 and (snap.values or {}).get("parts"):
+                # UI M7 (gap U-B15): steps that ran side by side say which parts worked and which failed
+                step["parts"] = [{"index": p.get("index"), "ok": bool(p.get("ok")), "error": p.get("error"),
+                                  "kind": p.get("kind"), "attempts": p.get("attempts", 1)}
+                                 for p in snap.values["parts"][-len(finished):]]
+            steps.append(step)
             previous_next = snap.next
         return steps
 
