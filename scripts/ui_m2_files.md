@@ -1,0 +1,62 @@
+# UI M2 files for laptop2 (56 files, commit 3a9eb81)
+
+Easy way: paste `scripts/laptop2_ui_m2_bundle.py` into `ui_m2_bundle.py` in the project folder and run `python ui_m2_bundle.py` (it checks every file). The one-line download in `scripts/laptop2_ui_m2_download.txt` also works.
+
+After that: python -m pip install -e . ; then in the frontend folder: npm install ; npm run test ; npm run dev
+
+- `README.md`
+- `docs/ui/gap-log.md`
+- `docs/ui/m2-design.md`
+- `frontend/src/App.tsx`
+- `frontend/src/api/lumiApi.ts`
+- `frontend/src/api/recordsApi.ts`
+- `frontend/src/api/types.ts`
+- `frontend/src/components/Highlight.tsx`
+- `frontend/src/components/Icon.tsx`
+- `frontend/src/components/VirtualList.module.scss`
+- `frontend/src/components/VirtualList.tsx`
+- `frontend/src/features/connection/ConnectScreen.test.tsx`
+- `frontend/src/features/notes/NoteEditor.module.scss`
+- `frontend/src/features/notes/NoteEditor.tsx`
+- `frontend/src/features/notes/NoteHistory.module.scss`
+- `frontend/src/features/notes/NoteHistory.tsx`
+- `frontend/src/features/notes/NotesScreen.module.scss`
+- `frontend/src/features/notes/NotesScreen.test.tsx`
+- `frontend/src/features/notes/NotesScreen.tsx`
+- `frontend/src/features/notes/draftStore.ts`
+- `frontend/src/features/records/ConflictDialog.module.scss`
+- `frontend/src/features/records/ConflictDialog.tsx`
+- `frontend/src/features/records/ListStates.tsx`
+- `frontend/src/features/records/SaveStatus.tsx`
+- `frontend/src/features/records/conflictPlan.ts`
+- `frontend/src/features/records/useConflict.ts`
+- `frontend/src/features/records/useSaver.ts`
+- `frontend/src/features/shell/AppShell.test.tsx`
+- `frontend/src/features/shell/AppShell.tsx`
+- `frontend/src/features/shell/navigation.ts`
+- `frontend/src/features/tasks/TaskEditor.module.scss`
+- `frontend/src/features/tasks/TaskEditor.tsx`
+- `frontend/src/features/tasks/TasksScreen.module.scss`
+- `frontend/src/features/tasks/TasksScreen.test.tsx`
+- `frontend/src/features/tasks/TasksScreen.tsx`
+- `frontend/src/features/tasks/taskLabels.ts`
+- `frontend/src/lib/diff.test.ts`
+- `frontend/src/lib/diff.ts`
+- `frontend/src/lib/snippet.ts`
+- `frontend/src/lib/tz.test.ts`
+- `frontend/src/lib/tz.ts`
+- `frontend/src/lib/useDebounced.ts`
+- `frontend/src/lib/useTimeZone.ts`
+- `frontend/src/styles/global.scss`
+- `frontend/src/test/fakeRecords.ts`
+- `frontend/src/test/fixtures.ts`
+- `frontend/src/test/noOutsideRequests.test.tsx`
+- `frontend/src/test/server.ts`
+- `frontend/src/test/setup.ts`
+- `src/assistant/api/routes/records.py`
+- `src/assistant/api/routes/v.py`
+- `src/assistant/api/schemas.py`
+- `src/assistant/services/records.py`
+- `src/assistant/storage/repository.py`
+- `tests/test_api_browse.py`
+- `tests/test_api_platform.py`
