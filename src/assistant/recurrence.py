@@ -233,3 +233,93 @@ def find_clashes(items: list[dict]) -> list[dict]:
                 "overlap_minutes": int((overlap_end - overlap_start).total_seconds() // 60),
             })
     return clashes
+
+
+# ---------- changing a series (UI M3) ----------
+
+def _wall(event: dict) -> tuple[datetime, datetime, ZoneInfo]:
+    zone = ZoneInfo(event["timezone"])
+    start = _parse_moment(event["start_at"]).astimezone(zone).replace(tzinfo=None)
+    end = _parse_moment(event["end_at"]).astimezone(zone).replace(tzinfo=None)
+    return start, end, zone
+
+
+def carry_exceptions(exceptions: dict, old: dict, new: dict) -> tuple[dict, list[str]]:
+    """Keep a series' exceptions when its time changes ("all events" at a new time).
+
+    Exceptions are named by the original local start. If only the start time moved (same zone, same
+    rule), each name moves by the same wall-clock amount: "Wed 18 Mar 15:00" becomes "Wed 18 Mar 16:00".
+    A moved occurrence keeps the real time the user gave it; a cancelled one stays cancelled.
+    Names the new series does not have, and all names when the zone or rule changed, are dropped.
+    Returns (kept, dropped names)."""
+    if not exceptions:
+        return {}, []
+    if old.get("timezone") != new.get("timezone") or old.get("recurrence") != new.get("recurrence") \
+            or not new.get("recurrence"):
+        return {}, sorted(exceptions)
+    old_start, _, _ = _wall(old)
+    new_start, _, zone = _wall(new)
+    delta = new_start - old_start
+    rule = build_rule(new["recurrence"], new_start, zone)
+    kept, dropped = {}, []
+    for key, change in exceptions.items():
+        moved = datetime.strptime(key, KEY_FORMAT) + delta
+        if rule.between(moved, moved, inc=True):
+            kept[occurrence_key(moved)] = change
+        else:
+            dropped.append(key)
+    return kept, sorted(dropped)
+
+
+def _rule_parts(rule_text: str) -> list[tuple[str, str]]:
+    parts = []
+    for part in rule_text.split(";"):
+        if "=" in part:
+            name, value = part.split("=", 1)
+            parts.append((name.strip().upper(), value.strip()))
+    return parts
+
+
+def _join(parts: list[tuple[str, str]]) -> str:
+    return ";".join(f"{name}={value}" for name, value in parts)
+
+
+def split_series(event: dict, occurrence: str) -> tuple[dict, dict]:
+    """Cut a repeating event in two at one occurrence ("this and following").
+
+    Returns (changes for the old series, values for the new one). The old series ends with the
+    occurrence before; the new one starts at the chosen occurrence's original time, with the same
+    rule (a COUNT is shared out, an UNTIL stays on the new series). Exceptions before the cut stay
+    on the old series; the others move to the new one."""
+    if not event.get("recurrence"):
+        raise RecurrenceError("only repeating events can be split")
+    start, end, zone = _wall(event)
+    try:
+        wall = datetime.strptime(occurrence, KEY_FORMAT)
+    except ValueError:
+        raise RecurrenceError(f"occurrence {occurrence!r}: expected the original start as YYYY-MM-DDTHH:MM") from None
+    rule = build_rule(event["recurrence"], start, zone)
+    if not rule.between(wall, wall, inc=True):
+        raise RecurrenceError(f"occurrence {occurrence!r}: the event does not happen at that time")
+    previous = rule.before(wall)
+    if previous is None:
+        raise RecurrenceError("that is the first event of the series: change all events instead")
+    parts = _rule_parts(event["recurrence"])
+    count = next((int(v) for k, v in parts if k == "COUNT"), None)
+    old_parts = [(k, v) for k, v in parts if k not in ("COUNT", "UNTIL")]
+    until = wall_to_utc(previous, zone).strftime("%Y%m%dT%H%M%SZ")
+    new_parts = [(k, v) for k, v in parts if k != "COUNT"]
+    if count is not None:
+        done = sum(1 for _ in rule.between(start, wall, inc=True)) - 1      # occurrences before the cut
+        new_parts.append(("COUNT", str(count - done)))
+    exceptions = event.get("exceptions") or {}
+    before = {k: v for k, v in exceptions.items() if k < occurrence}
+    after = {k: v for k, v in exceptions.items() if k >= occurrence}
+    old_changes = {"recurrence": _join(old_parts + [("UNTIL", until)]), "exceptions": before}
+    new_values = {
+        "title": event["title"], "location": event.get("location", ""), "project_id": event.get("project_id"),
+        "timezone": event["timezone"], "recurrence": _join(new_parts),
+        "start_at": wall_to_utc(wall, zone), "end_at": wall_to_utc(wall + (end - start), zone),
+        "exceptions": after,
+    }
+    return old_changes, new_values

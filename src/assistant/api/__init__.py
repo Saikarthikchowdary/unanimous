@@ -64,6 +64,9 @@ def create_app(services: Services, settings_provider, api_token: str, settings_s
                   docs_url=None, redoc_url=None)          # our own /docs: nothing from the internet
     app.state.services = services
     app.state.settings_provider = settings_provider
+    if settings_store is not None and hasattr(services, "boundary"):
+        # UI M3: allowed folders apply at once, also when config.toml is edited by hand.
+        settings_store.on_change(lambda new: services.boundary.replace(new.workspaces))
     app.state.api_token = api_token
     app.state.settings_store = settings_store
     limiter = RateLimiter(lambda: settings_provider().rate_limit_per_minute)

@@ -2,8 +2,10 @@
 
 Rules (time-zone rules are in assistant/recurrence.py):
 * A repeat rule is checked before it is saved; so is every exception.
-* Changing a series' start, time zone or rule clears its exceptions (they named occurrences of
-  the old series), unless the same request sends new exceptions.
+* Changing only a series' start time keeps its exceptions: their names move with the time (UI M3,
+  "all events", see recurrence.carry_exceptions). Changing its time zone or rule clears them (they
+  named occurrences of the old series), unless the same request sends new exceptions.
+* "This and following" splits a series in two in one transaction (split_series).
 * A clash is two occurrences whose real (UTC) times overlap. It is a HINT returned with the
   saved event - the assistant does not refuse double-booking, people do it on purpose.
 * Importing the same .ics twice creates nothing new: each event's UID gives it a stable id.
@@ -15,7 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from assistant import ics, recurrence
 from assistant.recurrence import RecurrenceError
-from assistant.services.errors import InvalidInput, NotFound
+from assistant.services.errors import Conflict, InvalidInput, NotFound
 from assistant.services.records import RecordService, storage_errors
 from assistant.storage import NotFoundError
 
@@ -48,7 +50,11 @@ class CalendarService(RecordService):
                 raise InvalidInput(str(exc)) from None
         if current is not None and SERIES_FIELDS & set(values) and "exceptions" not in values:
             if current.get("exceptions") and any(values[f] != current.get(f) for f in SERIES_FIELDS & set(values)):
-                values["exceptions"] = {}
+                try:
+                    values["exceptions"], _ = recurrence.carry_exceptions(
+                        current["exceptions"], current, {**current, **values})
+                except (RecurrenceError, ValueError, KeyError, TypeError):
+                    values["exceptions"] = {}               # the new values are checked (and refused) below
         merged = {**(current or {}), **values}
         if "start_at" not in merged or "end_at" not in merged:
             return values                                     # the repository reports what is missing
@@ -127,6 +133,42 @@ class CalendarService(RecordService):
 
     def restore_occurrence(self, event_id: str, occurrence: str, expected_version, actor: str = "user") -> dict:
         return self._set_exception(event_id, occurrence, None, expected_version, actor)
+
+    # ---------- "this and following" ----------
+
+    def split_series(self, event_id: str, occurrence: str, changes: dict, expected_version,
+                     actor: str = "user") -> dict:
+        """End the series before `occurrence` and start a new one there with `changes`, in one
+        transaction. Safe to repeat: the new series' id comes from (event, occurrence, version), so a
+        retry after success finds it instead of splitting twice.
+        Returns {"previous": old series (now ending earlier), "series": new series, "dropped_exceptions"}."""
+        version = self._require_version(expected_version, event_id)
+        event = self.get(event_id)
+        seen = version if version is not None else event["version"]
+        new_id = uuid.uuid5(uuid.NAMESPACE_URL, f"split:{event_id}:{occurrence}:{seen}").hex
+        if event["version"] != seen:
+            try:
+                return {"previous": event, "series": self.repo.get(new_id), "dropped_exceptions": [],
+                        "replayed": True}
+            except NotFoundError:
+                raise Conflict(f"event '{event_id}' changed since you read it (now version {event['version']})",
+                               fields=[], current_version=event["version"]) from None
+        try:
+            old_changes, new_values = recurrence.split_series(event, occurrence)
+        except RecurrenceError as exc:
+            raise InvalidInput(str(exc)) from None
+        changes = {k: v for k, v in changes.items() if k != "exceptions"}
+        target = {**new_values, **changes}
+        dropped = []
+        if SERIES_FIELDS & set(changes):
+            target["exceptions"], dropped = recurrence.carry_exceptions(new_values["exceptions"], new_values, target)
+        target = self.prepare(target, None)
+        old_changes = self.prepare(old_changes, event)
+        with storage_errors():
+            previous, series = self.repo.update_and_create(event_id, old_changes, seen, target, new_id, actor)
+        self.emit("event.updated", previous)
+        self.emit("event.created", series)
+        return {"previous": previous, "series": series, "dropped_exceptions": dropped, "replayed": False}
 
     # ---------- importing another calendar tool's export ----------
 

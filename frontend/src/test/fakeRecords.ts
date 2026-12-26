@@ -107,7 +107,10 @@ function withKey(request: Request, body: unknown, run: () => Response | Promise<
   }
   return Promise.resolve(run()).then(async (response) => {
     if (key && response.status < 300)
-      db.keys.set(`${key}|${fingerprint}`, { status: response.status, body: (await response.clone().json()) as Record<string, unknown> });
+      db.keys.set(`${key}|${fingerprint}`, {
+        status: response.status,
+        body: (await response.clone().json()) as Record<string, unknown>,
+      });
     return response;
   });
 }

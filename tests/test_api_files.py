@@ -23,7 +23,9 @@ def content(api, path):
 
 
 def test_list_and_read_inside(files_api):
-    assert files_api.client.get(f"{V2}/files").json() == [{"name": "work", "available": True}]
+    workspaces = files_api.client.get(f"{V2}/files").json()
+    assert [(w["name"], w["available"]) for w in workspaces] == [("work", True)]
+    assert workspaces[0]["path"].endswith("workspace")          # UI M3: the Files screen shows the folder
     listing = files_api.client.get(f"{V2}/files/work").json()
     assert [e["name"] for e in listing] == ["drafts"]                      # the hidden file is not shown
     read = content(files_api, "drafts/report FINAL FINAL.md")

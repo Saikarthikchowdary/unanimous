@@ -41,7 +41,12 @@ src/
     connection/ Connect screen, the form rules, the connection test, where the token is kept
     shell/      rail, top bar, status pill, banners, the status poll
     settings/   Settings screen
-  lib/          money (exact decimal text), relative time (Intl)
+    records/    shared by tasks and notes: saving with retries, the conflict screen, list states
+    tasks/ notes/  UI M2 screens
+    calendar/   UI M3: month/week/day views, event editor, phrase box, "which events change" dialog
+    files/      UI M3: allowed folders and the file browser
+  lib/          money (exact decimal text), relative time, time zones (tz.ts), our calendar helper
+                (calendar.ts), repeat rules (rrule.ts), line diff and merge (diff.ts)
   styles/       design tokens (from the Lumi asset pack), mixins, global styles
   test/         MSW pretend backend, fixtures, the no-outside-requests test
 ```

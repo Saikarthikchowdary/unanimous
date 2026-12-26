@@ -78,7 +78,7 @@ describe('Tasks', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('This task changed somewhere else')).toBeInTheDocument();
     expect(screen.getByText(/you edited version 1/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Take theirs' }));
+    await user.click(await screen.findByRole('button', { name: 'Take theirs' }));
     expect(screen.getByLabelText(/^title/i)).toHaveValue('Their title');
     expect(db.tasks.get(task.id)?.title).toBe('Their title');
   });

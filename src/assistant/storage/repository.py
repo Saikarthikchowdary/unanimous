@@ -137,17 +137,46 @@ class Repository:
                 values[column.key] = column.default.arg
         with observability.track("store.create", kind=self.kind, actor=actor) as extra:
             with self.db.session() as session:
-                row = self.model(**values)
-                if record_id is not None:
-                    row.id = record_id
-                self._check(row, set(values))
-                session.add(row)
-                session.flush()                  # assigns id and version 1
-                self._write_history(session, row, "create", set(values), actor)
-                self._reindex(session, row)
-                result = self._to_dict(row)
+                result = self._insert(session, values, record_id, actor)
             extra["record_id"] = result["id"]
         return result
+
+    def _prepare_new(self, values: dict) -> dict:
+        values = self._clean(values, creating=True)
+        for column in self.model.__table__.columns:
+            if column.key not in values and column.default is not None and column.default.is_scalar:
+                values[column.key] = column.default.arg
+        return values
+
+    def _insert(self, session: Session, values: dict, record_id: str | None, actor: str) -> dict:
+        row = self.model(**values)
+        if record_id is not None:
+            row.id = record_id
+        self._check(row, set(values))
+        session.add(row)
+        session.flush()                          # assigns id and version 1
+        self._write_history(session, row, "create", set(values), actor)
+        self._reindex(session, row)
+        return self._to_dict(row)
+
+    def update_and_create(self, record_id: str, changes: dict, expected_version: int | None,
+                          new_values: dict, new_id: str | None = None, actor: str = "user") -> tuple[dict, dict]:
+        """Change one record and create another in ONE transaction: both happen or neither does.
+        Used to split a repeating event ("this and following"). No merge here: if the record moved on
+        since expected_version, nothing is written (ConflictError)."""
+        changes = self._clean(changes, creating=False)
+        new_values = self._prepare_new(new_values)
+        try:
+            with self.db.session() as session:
+                row = self._get_row(session, record_id)
+                if expected_version is not None and expected_version != row.version:
+                    raise ConflictError(f"{self.kind} '{record_id}' changed since you read it "
+                                        f"(now version {row.version})", current_version=row.version)
+                updated = self._apply(session, row, changes, "update", actor)
+                created = self._insert(session, new_values, new_id, actor)
+                return updated, created
+        except StaleDataError:
+            raise ConflictError(f"{self.kind} '{record_id}' changed while saving; read it again and retry") from None
 
     def get(self, record_id: str, include_deleted: bool = False) -> dict:
         with self.db.session() as session:

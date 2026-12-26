@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { BACKEND, TOKEN, settingsView, status } from './fixtures';
 import { recordHandlers } from './fakeRecords';
+import { calendarHandlers } from './fakeCalendar';
 
 const authed = (request: Request) => request.headers.get('Authorization') === `Bearer ${TOKEN}`;
 const refused = () =>
@@ -21,7 +22,7 @@ export const handlers = [
   ),
 ];
 
-export const server = setupServer(...handlers, ...recordHandlers);
+export const server = setupServer(...handlers, ...recordHandlers, ...calendarHandlers);
 
 /** Every URL the app asked for during a test. */
 export const seenUrls: string[] = [];

@@ -48,11 +48,20 @@ def test_changing_an_occurrence_that_does_not_exist_is_refused(api):
     assert response.status_code == 422 and "does not happen" in response.json()["error"]["message"]
 
 
-def test_changing_the_series_time_clears_one_off_changes(api):
+def test_changing_the_series_time_keeps_one_off_changes_at_the_new_time(api):
+    """UI M3 ("all events", exceptions are kept): the skipped 9 March moves with the series to 14:00."""
     event = weekly(api)
     api.client.delete(f"{V2}/events/{event['id']}/occurrences/2026-03-09T10:00", headers={"If-Match": '"1"'})
     changed = api.client.patch(f"{V2}/events/{event['id']}", headers={"If-Match": '"2"'},
                                json={"start_at": "2026-03-02T14:00:00-05:00", "end_at": "2026-03-02T15:00:00-05:00"})
+    assert changed.status_code == 200 and changed.json()["exceptions"] == {"2026-03-09T14:00": {"cancelled": True}}
+
+
+def test_changing_the_series_time_zone_clears_one_off_changes(api):
+    event = weekly(api)
+    api.client.delete(f"{V2}/events/{event['id']}/occurrences/2026-03-09T10:00", headers={"If-Match": '"1"'})
+    changed = api.client.patch(f"{V2}/events/{event['id']}", headers={"If-Match": '"2"'},
+                               json={"timezone": "Europe/London"})
     assert changed.status_code == 200 and changed.json()["exceptions"] == {}
 
 

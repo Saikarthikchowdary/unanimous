@@ -9,7 +9,7 @@ from pydantic import AwareDatetime
 from assistant.api.http import etag, idempotent, json_response, parse_if_match
 from assistant.api.routes.records import IDEMPOTENCY_KEY, IF_MATCH, add_record_routes
 from assistant.api.schemas import (
-    EventCreate, EventRead, EventSaved, EventUpdate, FileContent, FileEntry, FileWrite, FileWritten,
+    EventCreate, EventRead, EventSaved, EventSplit, EventSplitResult, EventUpdate, FileContent, FileEntry, FileWrite, FileWritten,
     HookDeliveryRead, HookInfo, IcsImport, ImportReport, NoteCreate, NoteRead, NoteUpdate, Occurrence,
     OccurrenceMove, Clash, ParsedTime, SearchHit, TaskCreate, TaskRead, TaskUpdate, WorkspaceInfo,
 )
@@ -113,6 +113,19 @@ def build_router(version: int) -> APIRouter:
     def restore_occurrence(request: Request, event_id: str, occurrence: str, if_match: str | None = IF_MATCH):
         record = services(request).calendar.restore_occurrence(event_id, occurrence, parse_if_match(if_match))
         return saved_event(request, record)
+
+    @router.post("/events/{event_id}/split", response_model=EventSplitResult, tags=["events"],
+                 summary="Change 'this and following' events of a series (ends the old series, starts a new one)")
+    def split_event(request: Request, event_id: str, body: EventSplit, if_match: str | None = IF_MATCH,
+                    idempotency_key: str | None = IDEMPOTENCY_KEY):
+        def run():
+            result = services(request).calendar.split_series(event_id, body.occurrence, body.changes.changes(),
+                                                             parse_if_match(if_match))
+            series = {**result["series"], **clash_hints(request, result["series"])}
+            content = EventSplitResult.model_validate({**result, "series": series}).model_dump(mode="json")
+            return 200, content, None
+        return idempotent(request, {"event_id": event_id, "if_match": if_match,
+                                    **body.model_dump(mode="json")}, run)
 
     # ---------------- files (inside workspaces only) ----------------
     @router.get("/files", response_model=list[WorkspaceInfo], tags=["files"], summary="Your workspaces")

@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { seenUrls, server } from './server';
 import { db } from './fakeRecords';
+import { cal } from './fakeCalendar';
 
 // Screens load lazily; give them time on a busy machine.
 configure({ asyncUtilTimeout: 3000 });
@@ -13,6 +14,7 @@ afterEach(() => {
   server.resetHandlers();
   seenUrls.length = 0;
   db.reset();
+  cal.reset();
   localStorage.clear();
   sessionStorage.clear();
   document.documentElement.className = '';

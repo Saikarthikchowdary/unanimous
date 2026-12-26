@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { ApiProblem } from '../../api/problems';
 import {
@@ -19,6 +19,7 @@ import { VirtualList } from '../../components/VirtualList';
 import { timeAgo } from '../../lib/time';
 import { friendlyDay, startOfDay } from '../../lib/tz';
 import { useDebounced } from '../../lib/useDebounced';
+import { useNow } from '../../lib/useNow';
 import { useTimeZone } from '../../lib/useTimeZone';
 import { Empty, ListError, NoResults, StaleBanner } from '../records/ListStates';
 import { newKey } from '../records/useSaver';
@@ -75,16 +76,6 @@ function argsFor(view: TaskView, sort: TaskSort, project: string, q: string, tz:
     args.due_before = new Date(Math.floor(now / 60_000) * 60_000).toISOString();
   }
   return args;
-}
-
-/** The current time, refreshed every minute (so "overdue" stays right without reloading). */
-function useNow() {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
 }
 
 export function TasksScreen() {

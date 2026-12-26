@@ -17,6 +17,7 @@ Rules (gap log U-B1..U-B4):
 
 import hashlib
 import os
+import re
 import tempfile
 from datetime import datetime, time, timedelta
 from pathlib import Path
@@ -29,7 +30,9 @@ from pydantic import BaseModel, ConfigDict
 
 from assistant.api.errors import ApiError
 from assistant.api.http import json_response
+from assistant.api.schemas import PathLocate, WorkspaceAdd
 from assistant.api.security import require_token
+from assistant.boundary import is_inside
 from assistant.settings import (LIVE_SETTINGS, SECRET_SETTINGS, Settings, SettingsError, check_file_values,
                                 get_store, load_settings, setting_sources)
 
@@ -194,6 +197,36 @@ def _describe(request: Request) -> tuple[dict, str]:
     return body, _file_hash(store.config_file)
 
 
+def _write_config(path: Path, document) -> None:
+    """Write a new file next to the old one, then swap: a crash never leaves half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".toml")
+    with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+        out.write(tomlkit.dumps(document))
+    os.replace(temp, path)
+
+
+def _folder_problem(folder: Path, settings: Settings, current: dict) -> str | None:
+    """Why this folder may not become an allowed folder, or None. Checked on the server, never trusted
+    from the page: an allowed folder is what the assistant, its tools and uploads may touch."""
+    if not folder.is_absolute():
+        return "give the full path of the folder, e.g. D:\\Work\\Alpha"
+    if not folder.is_dir():
+        return "that folder does not exist on this computer"
+    real = folder.resolve()
+    if real.parent == real:
+        return "a whole drive is too wide; choose a folder inside it"
+    if real == Path.home().resolve():
+        return "your whole user folder is too wide; choose a folder inside it"
+    data = settings.data_dir.expanduser().resolve()
+    if is_inside(real, data) or is_inside(data, real):
+        return "the assistant's own data folder cannot be an allowed folder"
+    for name, root in current.items():
+        if Path(root).expanduser().resolve() == real:
+            return f"that folder is already allowed (as {name!r})"
+    return None
+
+
 def build_system_router() -> APIRouter:
     router = APIRouter(dependencies=[Depends(require_token)])
 
@@ -251,12 +284,7 @@ def build_system_router() -> APIRouter:
             problems = [{"field": name, "problem": text} for name, text in found.items()]
             raise ApiError(422, "validation_error", "some values are not valid; nothing was saved", problems=problems)
 
-        # Write a new file next to the old one, then swap: a crash never leaves half a file.
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".toml")
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
-            out.write(tomlkit.dumps(document))
-        os.replace(temp, path)
+        _write_config(path, document)
         store.reload()
 
         changed = sorted(body.changes)
@@ -264,5 +292,74 @@ def build_system_router() -> APIRouter:
         result.update({"saved": changed, "applied_now": [n for n in changed if n in LIVE_SETTINGS],
                        "needs_restart": [n for n in changed if n not in LIVE_SETTINGS]})
         return json_response(200, result, headers={"ETag": tag})
+
+    # ---------------- allowed folders (UI M3, gap U-B8) ----------------
+    def workspace_reply(request: Request):
+        svc = request.app.state.services
+        return json_response(200, svc.files.workspaces(), headers={"ETag": _file_hash(_store(request).config_file)})
+
+    def change_workspaces(request: Request, if_match: str | None, change) -> None:
+        store = _store(request)
+        if if_match is not None and if_match != _file_hash(store.config_file):
+            raise ApiError(409, "conflict", "the settings file changed since this screen loaded it; load it again")
+        source = setting_sources(store.config_file, store.env_file, store.overrides).get("workspaces", "default")
+        if source not in ("default", "config file"):
+            raise ApiError(422, "validation_error", f"allowed folders are set in the {source}, which wins over "
+                                                    "the settings file; change them there",
+                           problems=[{"field": "workspaces", "problem": f"set in the {source}"}])
+        path = store.config_file
+        document = tomlkit.parse(path.read_bytes().decode("utf-8-sig")) if path.exists() else tomlkit.document()
+        running = store.get()
+        folders = {name: str(folder) for name, folder in running.workspaces.items()}
+        change(folders)
+        table = tomlkit.table()
+        for name, folder in folders.items():
+            table[name] = folder
+        document["workspaces"] = table
+        found = check_file_values(document.unwrap(), store.env_file, store.overrides)
+        if found:
+            raise ApiError(422, "validation_error", "that change is not valid; nothing was saved",
+                           problems=[{"field": name, "problem": text} for name, text in found.items()])
+        _write_config(path, document)
+        store.reload()
+        request.app.state.services.boundary.replace(load_settings(store.config_file, store.env_file,
+                                                                  store.overrides).workspaces)
+
+    @router.post("/files/workspaces", tags=["files"], summary="Allow one more folder (written to config.toml)")
+    def add_workspace(request: Request, body: WorkspaceAdd, if_match: str | None = Header(default=None)):
+        running = _store(request).get()
+        folder = Path(os.path.expanduser(body.path.strip().strip('"')))
+        problem = _folder_problem(folder, running, running.workspaces)
+        name = body.name or re.sub(r"[^A-Za-z0-9_-]+", "-", folder.name).strip("-")[:40] or "folder"
+        if problem is None and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name):
+            problem = "names use letters, digits, '-' or '_' (at most 40)"
+        if problem is None and name in running.workspaces:
+            if body.name:
+                problem = f"the name {name!r} is taken; choose another"
+            else:
+                name = next(f"{name[:36]}-{n}" for n in range(2, 1000) if f"{name[:36]}-{n}" not in running.workspaces)
+        if problem:
+            raise ApiError(422, "validation_error", problem, problems=[{"field": "path", "problem": problem}])
+
+        def add(folders):
+            folders[name] = str(folder.resolve())
+        change_workspaces(request, if_match, add)
+        return workspace_reply(request)
+
+    @router.delete("/files/workspaces/{name}", tags=["files"],
+                   summary="Stop allowing a folder (nothing on disk is deleted)")
+    def remove_workspace(request: Request, name: str, if_match: str | None = Header(default=None)):
+        if name not in _store(request).get().workspaces:
+            raise ApiError(404, "not_found", f"no allowed folder named {name!r}")
+
+        def remove(folders):
+            folders.pop(name, None)
+        change_workspaces(request, if_match, remove)
+        return workspace_reply(request)
+
+    @router.post("/files/locate", tags=["files"],
+                 summary="Is this full path inside an allowed folder? (judged by its text; nothing is opened)")
+    def locate(request: Request, body: PathLocate):
+        return json_response(200, request.app.state.services.boundary.locate(body.path))
 
     return router

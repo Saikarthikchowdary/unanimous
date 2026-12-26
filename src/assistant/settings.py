@@ -222,7 +222,7 @@ class Settings(BaseModel):
         return self.data_dir / "backups"
 
 
-LIVE_SETTINGS = {"log_level", "timezone", "retention_days", "trash_days", "rate_limit_per_minute", "max_request_kb",
+LIVE_SETTINGS = {"log_level", "timezone", "workspaces", "retention_days", "trash_days", "rate_limit_per_minute", "max_request_kb",
                  "job_workers", "job_max_attempts", "job_retry_base_seconds", "job_retry_max_seconds",
                  "max_upload_mb", "upload_expiry_hours",
                  # M5: every LLM setting applies to the next model call

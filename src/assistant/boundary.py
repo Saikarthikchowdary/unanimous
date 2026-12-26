@@ -48,13 +48,38 @@ def is_hidden(name: str) -> bool:
 
 class Boundary:
     def __init__(self, workspaces: dict[str, Path]):
+        self.replace(workspaces)
+
+    def replace(self, workspaces: dict[str, Path]) -> None:
+        """Use a new set of allowed folders (UI M3: the Files screen adds and removes them). Every service
+        shares this one object, so the change applies everywhere at once."""
         self._roots = {name: Path(folder).expanduser().resolve() for name, folder in workspaces.items()}
 
     def names(self) -> list[str]:
         return sorted(self._roots)
 
     def describe(self) -> list[dict]:
-        return [{"name": name, "available": root.is_dir()} for name, root in sorted(self._roots.items())]
+        return [{"name": name, "available": root.is_dir(), "path": str(root)}
+                for name, root in sorted(self._roots.items())]
+
+    def locate(self, absolute: str) -> dict:
+        """Which allowed folder holds this absolute path, judged by its text only (nothing outside the
+        allowed folders is ever looked at on disk). The browser then opens it through resolve(), which
+        does the real checks. {"inside": False} when no allowed folder holds it."""
+        text = os.path.normpath(os.path.expanduser(absolute.strip().strip('"')))
+        if "\x00" in text or not os.path.isabs(text):
+            return {"inside": False}
+        best = None
+        for name, root in self._roots.items():
+            if is_inside(Path(text), root) and (best is None or len(str(root)) > len(str(self._roots[best]))):
+                best = name
+        if best is None:
+            return {"inside": False}
+        relative = os.path.relpath(text, self._roots[best]).replace("\\", "/")
+        relative = "" if relative == "." else relative
+        if any(part == ".." or is_hidden(part) for part in relative.split("/") if part):
+            return {"inside": False}
+        return {"inside": True, "workspace": best, "path": relative}
 
     def root(self, workspace: str) -> Path:
         root = self._roots.get(workspace)

@@ -1,0 +1,210 @@
+@use '../../styles/mixins' as m;
+
+.layout {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--space-4) var(--space-5);
+  height: 100%;
+  min-height: 0;
+}
+@media (max-width: m.$bp-medium) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.head {
+  grid-column: 1 / -1;
+}
+.h {
+  font-size: 20px;
+  line-height: 28px;
+}
+.muted {
+  color: var(--text-3);
+  font-size: 12.5px;
+  display: block;
+}
+.error {
+  color: var(--error-text);
+  font-size: 12.5px;
+}
+.card {
+  @include m.card;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-self: start;
+}
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.cardH {
+  font-size: 15px;
+}
+.folders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    border-radius: var(--radius-md);
+    padding: var(--space-1);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    word-break: break-all;
+  }
+}
+.folderOn {
+  background: var(--primary-soft);
+}
+.folderLink {
+  flex: 1;
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  > span {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.7;
+  }
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+.addForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+.row {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.browser {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+.openPath {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+  > :first-child {
+    flex: 1;
+    min-width: 240px;
+  }
+}
+.listCard {
+  @include m.card;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  code {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
+}
+.crumbPart {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-3);
+}
+.crumb {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  &:hover {
+    background: var(--bg-sunken);
+  }
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+.columns,
+.fileRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 120px;
+  gap: var(--space-3);
+  align-items: center;
+  padding: 0 var(--space-4);
+}
+.columns {
+  @include m.label-caps;
+  height: 34px;
+  border-bottom: 1px solid var(--border);
+}
+.fileRow {
+  height: 44px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.fileName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+button.fileName {
+  cursor: pointer;
+  &:hover {
+    text-decoration: underline;
+  }
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+.cellMuted {
+  color: var(--text-3);
+  font-size: 12.5px;
+}

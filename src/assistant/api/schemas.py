@@ -164,6 +164,18 @@ class EventSaved(EventRead):
     clashes: list[Clash] = Field(default=[], description="Hint only: other events at the same real time")
 
 
+class EventSplit(Strict):
+    occurrence: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$",
+                            description="original local start of the first event to change, YYYY-MM-DDTHH:MM")
+    changes: EventUpdate
+
+
+class EventSplitResult(BaseModel):
+    previous: EventRead = Field(description="the old series, now ending before the chosen event")
+    series: EventSaved = Field(description="the new series, from the chosen event on")
+    dropped_exceptions: list[str] = Field(description="one-off changes that no longer match the new times")
+
+
 class Occurrence(BaseModel):
     event_id: str
     title: str
@@ -209,6 +221,22 @@ class HistoryEntry(BaseModel):
 class WorkspaceInfo(BaseModel):
     name: str
     available: bool
+    path: str | None = Field(default=None, description="the folder on this computer (UI M3)")
+
+
+class WorkspaceAdd(Strict):
+    path: str = Field(min_length=1, max_length=1000, description="an absolute folder path on this computer")
+    name: str | None = Field(default=None, description="short name; default: the folder's name")
+
+
+class PathLocate(Strict):
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class PathLocation(BaseModel):
+    inside: bool
+    workspace: str | None = None
+    path: str | None = Field(default=None, description="relative to the workspace")
 
 
 class FileEntry(BaseModel):

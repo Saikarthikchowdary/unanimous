@@ -22,6 +22,12 @@ const TasksScreen = lazy(() =>
 const NotesScreen = lazy(() =>
   import('./features/notes/NotesScreen').then((m) => ({ default: m.NotesScreen })),
 );
+const CalendarScreen = lazy(() =>
+  import('./features/calendar/CalendarScreen').then((m) => ({ default: m.CalendarScreen })),
+);
+const FilesScreen = lazy(() =>
+  import('./features/files/FilesScreen').then((m) => ({ default: m.FilesScreen })),
+);
 
 export function App() {
   useTheme();
@@ -46,6 +52,8 @@ export function App() {
               <Route path="/notes" element={<NotesScreen />} />
               <Route path="/notes/:noteId" element={<NotesScreen />} />
               <Route path="/notes/:noteId/history" element={<NotesScreen history />} />
+              <Route path="/calendar" element={<CalendarScreen />} />
+              <Route path="/files" element={<FilesScreen />} />
               {ALL_ITEMS.filter((item) => item.milestone > BUILT).map((item) => (
                 <Route key={item.path} path={`${item.path}/*`} element={<NotBuiltYet item={item} />} />
               ))}
