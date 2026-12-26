@@ -3,11 +3,11 @@ import { Navigate, Route, Routes } from 'react-router';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { useTheme } from './app/useTheme';
 import { ToastProvider } from './components/Toaster';
+import { SkeletonRows } from './components/Panel';
 import { RequireConnection } from './features/connection/RequireConnection';
 import { AppShell } from './features/shell/AppShell';
 import { NotBuiltYet } from './features/shell/NotBuiltYet';
-import { ALL_ITEMS } from './features/shell/navigation';
-import { SkeletonRows } from './components/Panel';
+import { ALL_ITEMS, BUILT } from './features/shell/navigation';
 
 // Each screen loads when first opened, so the first page is small.
 const ConnectScreen = lazy(() =>
@@ -15,6 +15,12 @@ const ConnectScreen = lazy(() =>
 );
 const SettingsScreen = lazy(() =>
   import('./features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })),
+);
+const TasksScreen = lazy(() =>
+  import('./features/tasks/TasksScreen').then((m) => ({ default: m.TasksScreen })),
+);
+const NotesScreen = lazy(() =>
+  import('./features/notes/NotesScreen').then((m) => ({ default: m.NotesScreen })),
 );
 
 export function App() {
@@ -32,13 +38,18 @@ export function App() {
                 </RequireConnection>
               }
             >
-              {/* Until Chat arrives (M4), Settings is the first screen. */}
-              <Route index element={<Navigate to="/settings" replace />} />
+              {/* Until Chat arrives (M4), Tasks is the first screen. */}
+              <Route index element={<Navigate to="/tasks" replace />} />
               <Route path="/settings" element={<SettingsScreen />} />
-              {ALL_ITEMS.filter((item) => item.milestone > 1).map((item) => (
+              <Route path="/tasks" element={<TasksScreen />} />
+              <Route path="/tasks/:taskId" element={<TasksScreen />} />
+              <Route path="/notes" element={<NotesScreen />} />
+              <Route path="/notes/:noteId" element={<NotesScreen />} />
+              <Route path="/notes/:noteId/history" element={<NotesScreen history />} />
+              {ALL_ITEMS.filter((item) => item.milestone > BUILT).map((item) => (
                 <Route key={item.path} path={`${item.path}/*`} element={<NotBuiltYet item={item} />} />
               ))}
-              <Route path="*" element={<Navigate to="/settings" replace />} />
+              <Route path="*" element={<Navigate to="/tasks" replace />} />
             </Route>
           </Routes>
         </Suspense>

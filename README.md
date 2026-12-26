@@ -205,7 +205,7 @@ Details: `docs/m7-design.md`. Decisions: `docs/gap-log.md` G102–G127.
 
 ## The user interface (Lumi)
 
-A web app in `frontend/` (React + TypeScript). Start the backend, then `cd frontend`, `npm install`, `npm run dev`, and open http://127.0.0.1:5173. Connect with `127.0.0.1:8765` and your API token. The UI calls nothing but your backend. Details: `frontend/README.md`; milestone notes and decisions: `docs/ui/`.
+A web app in `frontend/` (React + TypeScript). Start the backend, then `cd frontend`, `npm install`, `npm run dev`, and open http://127.0.0.1:5173. Connect with `127.0.0.1:8765` and your API token. The UI calls nothing but your backend. Built so far: connection, settings (UI M1); tasks, notes, history, trash and the "changed elsewhere" screen (UI M2). Details: `frontend/README.md`; milestone notes and decisions: `docs/ui/`.
 
 ## Demonstrations
 

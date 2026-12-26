@@ -149,7 +149,7 @@ def test_every_request_is_recorded_with_run_id_and_duration(api, isolated_run):
 def test_a_crash_shows_nothing_internal(api, isolated_run, monkeypatch):
     def explode(*args, **kwargs):
         raise RuntimeError("database password is hunter2")
-    monkeypatch.setattr(api.services.tasks, "list_items", explode)
+    monkeypatch.setattr(api.services.tasks, "browse", explode)          # what the v2 list calls (UI M2)
     response = api.client.get(f"{V2}/tasks")
     assert response.status_code == 500 and "hunter2" not in response.text
     assert response.json()["error"]["code"] == "internal_error"

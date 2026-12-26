@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icon';
 import { Logo, LogoMark } from '../../components/Logo';
 import { SkeletonRows } from '../../components/Panel';
 import { formatUsd } from '../../lib/money';
-import { ALL_ITEMS, NAV } from './navigation';
+import { ALL_ITEMS, BUILT, NAV } from './navigation';
 import { BannerSlot } from './BannerSlot';
 import { StatusPill } from './StatusPill';
 import { useConnectionMonitor } from './useConnectionMonitor';
@@ -56,7 +56,7 @@ export function AppShell() {
                     >
                       <Icon name={item.icon} size={18} />
                       <span className={styles.linkText}>{item.label}</span>
-                      {item.milestone > 1 ? (
+                      {item.milestone > BUILT ? (
                         <span className={styles.soon} aria-label="not built yet">
                           M{item.milestone}
                         </span>

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -167,6 +167,50 @@ class Repository:
         query = query.order_by(self.model.updated_at.desc(), self.model.id.desc()).limit(limit).offset(offset)
         with self.db.session() as session:
             return [self._to_dict(row) for row in session.scalars(query)]
+
+    # What browse() may search, sort and filter on, per kind (the UI lists, gap U-B5).
+    BROWSE = {
+        "task": {"search": ("title", "notes"), "sort": ("updated", "created", "title", "due", "priority", "status")},
+        "note": {"search": ("title", "body"), "sort": ("updated", "created", "title")},
+    }
+    _SORT_COLUMNS = {"updated": "updated_at", "created": "created_at", "title": "title", "due": "due_at"}
+    _RANK = {"priority": [p.value for p in Priority][::-1], "status": [s.value for s in TaskStatus]}
+
+    def browse(self, *, deleted: bool = False, q: str | None = None, sort: str = "updated",
+               descending: bool | None = None, limit: int = 100, offset: int = 0,
+               where: list | None = None, **filters) -> tuple[list[dict], int]:
+        """One page of a filtered, searched and sorted list, plus how many match in total.
+
+        q: words that must all appear (any case) in the kind's text fields. where: extra SQL conditions.
+        descending=None: the natural order for the sort (newest first for dates, A-Z for titles,
+        soonest due first, most urgent first). Ties are broken by id, so pages never repeat or skip."""
+        spec = self.BROWSE.get(self.kind)
+        if spec is None or sort not in spec["sort"]:
+            raise DataValidationError(f"{self.kind}: cannot sort by {sort!r}")
+        model = self.model
+        conditions = [model.deleted_at.is_not(None) if deleted else model.deleted_at.is_(None)]
+        for name, value in filters.items():
+            conditions.append(getattr(model, name) == value)
+        for word in (q or "").split()[:10]:
+            pattern = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            conditions.append(or_(*(getattr(model, f).ilike(pattern, escape="\\") for f in spec["search"])))
+        conditions.extend(where or [])
+        if descending is None:
+            descending = sort in ("updated", "created")
+        if sort in self._RANK:
+            ranks = self._RANK[sort]
+            key = case({value: index for index, value in enumerate(ranks)}, value=getattr(model, sort), else_=len(ranks))
+        else:
+            key = getattr(model, self._SORT_COLUMNS[sort])
+            if sort == "title":
+                key = func.lower(key)
+        order = [key.desc() if descending else key.asc(), model.id.desc() if descending else model.id.asc()]
+        if sort == "due":
+            order.insert(0, model.due_at.is_(None))          # tasks with no due date go last either way
+        with self.db.session() as session:
+            total = session.scalar(select(func.count()).select_from(model).where(*conditions))
+            rows = session.scalars(select(model).where(*conditions).order_by(*order).limit(limit).offset(offset))
+            return [self._to_dict(row) for row in rows], int(total or 0)
 
     def update(self, record_id: str, changes: dict, expected_version: int | None = None,
                actor: str = "user") -> dict:

@@ -64,6 +64,7 @@ export const settingsView = (): SettingsView => ({
       editable: false,
       locked_reason: 'Lumi only listens on this computer.',
     }),
+    item({ name: 'trash_days', label: 'Days in the trash', kind: 'integer', value: 30, min: 1, max: 365 }),
     item({
       name: 'anthropic_api_key',
       label: 'Anthropic API key',

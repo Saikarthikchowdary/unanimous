@@ -1,0 +1,68 @@
+@use '../../styles/mixins' as m;
+.lead {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  svg {
+    flex: none;
+    margin-top: 3px;
+    color: var(--warn-text);
+  }
+}
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.side {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+  min-width: 0;
+  h3 {
+    font-size: 13px;
+    margin-bottom: var(--space-2);
+    span {
+      font-weight: 400;
+      color: var(--text-3);
+    }
+  }
+}
+.mine {
+  border-color: var(--warn-dot);
+  background: var(--warn-soft);
+}
+.theirs {
+  border-color: var(--p400);
+  background: var(--primary-soft);
+}
+.value {
+  margin-bottom: var(--space-2);
+  font-size: 12px;
+  b {
+    display: block;
+    color: var(--text-3);
+    font-weight: 600;
+  }
+  pre {
+    margin: 2px 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+    color: var(--text);
+    max-height: 160px;
+    overflow: auto;
+  }
+}
+.combined {
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-sunken);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+}
+.check {
+  color: var(--warn-text);
+  font-weight: 600;
+}

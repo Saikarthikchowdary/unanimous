@@ -51,6 +51,7 @@ class Page(BaseModel, Generic[T]):
     limit: int
     offset: int
     next_offset: int | None
+    total: int | None = Field(default=None, description="tasks and notes: how many match in all")
 
 
 # ---------- tasks ----------

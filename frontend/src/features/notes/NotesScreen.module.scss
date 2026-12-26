@@ -1,0 +1,135 @@
+@use '../../styles/mixins' as m;
+.layout {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: var(--space-5);
+  height: 100%;
+  min-height: 0;
+}
+@include m.narrow {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+.listCol,
+.editorCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+.toolbar {
+  display: flex;
+  gap: var(--space-2);
+}
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-3);
+  flex: 1;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-3);
+  input {
+    border: none;
+    background: none;
+    outline: none;
+    color: var(--text);
+    flex: 1;
+    font: inherit;
+    min-width: 0;
+  }
+  &:focus-within {
+    @include m.focus-ring;
+  }
+}
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+}
+.tab,
+.tabOn {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+.tabOn {
+  background: var(--primary-soft);
+  border-color: var(--p400);
+  color: var(--primary-text);
+  font-weight: 600;
+}
+.results {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.listBox {
+  @include m.card;
+  flex: 1;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.item {
+  display: block;
+  height: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+  &:hover {
+    background: var(--bg-sunken);
+  }
+  &:focus-visible {
+    @include m.focus-ring;
+    outline-offset: -2px;
+  }
+}
+.selected {
+  background: var(--primary-soft);
+}
+.itemHead {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  align-items: center;
+}
+.itemTitle {
+  font-weight: 600;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.date {
+  font-size: 11.5px;
+  color: var(--text-3);
+  flex: none;
+}
+.snippet {
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 18px;
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

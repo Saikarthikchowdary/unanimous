@@ -27,7 +27,7 @@ export const NAV: NavGroup[] = [
   },
   {
     label: 'Knowledge',
-    items: [{ path: '/knowledge', label: 'Knowledge', icon: 'book-open', milestone: 6 }],
+    items: [{ path: '/documents', label: 'Documents', icon: 'book-open', milestone: 6 }],
   },
   {
     label: 'Automation',
@@ -42,19 +42,22 @@ export const NAV: NavGroup[] = [
     label: 'Trust',
     items: [
       { path: '/approvals', label: 'Approvals', icon: 'shield-check', milestone: 8 },
-      { path: '/rules', label: 'Safety rules', icon: 'sliders-horizontal', milestone: 8 },
-      { path: '/history', label: 'History', icon: 'scroll-text', milestone: 2 },
+      { path: '/rules', label: 'Rules', icon: 'sliders-horizontal', milestone: 8 },
+      { path: '/audit', label: 'Audit', icon: 'scroll-text', milestone: 8 },
       { path: '/memory', label: 'Memory', icon: 'brain', milestone: 7 },
     ],
   },
   {
     label: 'System',
     items: [
-      { path: '/models', label: 'Models & cost', icon: 'coins', milestone: 5 },
-      { path: '/monitoring', label: 'Monitoring', icon: 'chart-line', milestone: 10 },
+      { path: '/usage', label: 'Usage & cost', icon: 'coins', milestone: 5 },
+      { path: '/models', label: 'Models', icon: 'cpu', milestone: 5 },
       { path: '/settings', label: 'Settings', icon: 'settings', milestone: 1 },
     ],
   },
 ];
+
+/** Screens that exist in this build. */
+export const BUILT = 2;
 
 export const ALL_ITEMS = NAV.flatMap((group) => group.items);

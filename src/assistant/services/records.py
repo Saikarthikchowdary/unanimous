@@ -59,6 +59,11 @@ class RecordService:
         with storage_errors():
             return self.repo.list_items(deleted=deleted, limit=limit, offset=offset, **filters)
 
+    def browse(self, **options) -> tuple[list[dict], int]:
+        """A searched, filtered and sorted page plus the total that match (see Repository.browse)."""
+        with storage_errors():
+            return self.repo.browse(**options)
+
     def get(self, record_id: str) -> dict:
         with storage_errors():
             return self.repo.get(record_id)

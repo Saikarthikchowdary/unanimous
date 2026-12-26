@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { seenUrls, server } from './server';
+import { db } from './fakeRecords';
+
+// Screens load lazily; give them time on a busy machine.
+configure({ asyncUtilTimeout: 3000 });
 
 // Any request the pretend backend does not know about fails the test: nothing can slip out to the internet.
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -8,6 +12,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   seenUrls.length = 0;
+  db.reset();
   localStorage.clear();
   sessionStorage.clear();
   document.documentElement.className = '';

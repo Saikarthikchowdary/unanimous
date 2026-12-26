@@ -2,8 +2,13 @@
 undelete, history, restore. Each route only translates HTTP <-> service call; the rules are
 in assistant/services."""
 
-from fastapi import APIRouter, Header, Query, Request
+from typing import Literal
 
+from fastapi import APIRouter, Header, Query, Request
+from pydantic import AwareDatetime
+from sqlalchemy import text
+
+from assistant.api.errors import ApiError
 from assistant.api.http import etag, idempotent, json_response, parse_if_match
 from assistant.api.schemas import HistoryEntry, Page
 
@@ -30,12 +35,54 @@ def add_record_routes(router: APIRouter, version: int, *, path: str, service: st
 
     list_model = Page[Read] if version >= 2 else list[Read]
 
+    browsable = service in ("tasks", "notes")
+    only = {"tasks": {"priority", "due_before", "due_after", "status"}, "notes": {"tag", "pinned"}}.get(service, {"status"})
+
     @router.get(path, response_model=list_model, tags=[tag], summary=f"List {tag}")
     def list_records(request: Request, project_id: str | None = None,
-                     status: str | None = Query(default=None, description="tasks only: todo, in_progress, done, cancelled"),
+                     status: str | None = Query(default=None, description="tasks only: todo, in_progress, done, cancelled; several with commas, e.g. todo,in_progress"),
                      trash: bool = Query(default=False, description="true = list what is in the trash"),
+                     q: str | None = Query(default=None, max_length=200,
+                                           description="tasks/notes: words that must all appear in the title or text"),
+                     sort: str = Query(default="updated", description="tasks: updated, created, title, due, priority, "
+                                       "status. notes: updated, created, title"),
+                     order: Literal["asc", "desc"] | None = Query(default=None, description="default: the natural order"),
+                     priority: str | None = Query(default=None, description="tasks only: low, normal, high, urgent"),
+                     due_before: AwareDatetime | None = Query(default=None, description="tasks only"),
+                     due_after: AwareDatetime | None = Query(default=None, description="tasks only"),
+                     tag: str | None = Query(default=None, max_length=100, description="notes only"),
+                     pinned: bool | None = Query(default=None, description="notes only"),
                      limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0)):
-        filters = {k: v for k, v in {"project_id": project_id, "status": status}.items() if v is not None}
+        given = {name for name, value in {"status": status, "priority": priority, "due_before": due_before,
+                                          "due_after": due_after, "tag": tag, "pinned": pinned}.items()
+                 if value is not None}
+        wrong = sorted(given - only)
+        if wrong or (not browsable and (q or sort != "updated" or order)):
+            names = wrong or ["q/sort/order"]
+            raise ApiError(422, "validation_error", f"{tag} cannot be filtered by {', '.join(names)}",
+                           problems=[{"field": name, "problem": f"not available for {tag}"} for name in names])
+        several = version >= 2 and browsable and status is not None and "," in status
+        filters = {k: v for k, v in {"project_id": project_id, "status": None if several else status,
+                                     "priority": priority, "pinned": pinned}.items() if v is not None}
+        if version >= 2 and browsable:
+            repo_model = svc(request).repo.model
+            where = []
+            if several:              # e.g. "todo,in_progress" = the open tasks
+                where.append(repo_model.status.in_([part.strip() for part in status.split(",") if part.strip()]))
+            if due_before is not None:
+                where.append(repo_model.due_at < due_before)
+            if due_after is not None:
+                where.append(repo_model.due_at >= due_after)
+            if tag is not None:
+                where.append(text("EXISTS (SELECT 1 FROM json_each(notes.tags) WHERE json_each.value = :tag)")
+                             .bindparams(tag=tag))
+            records, total = svc(request).browse(deleted=trash, q=q, sort=sort, limit=limit, offset=offset,
+                                                 descending=None if order is None else order == "desc",
+                                                 where=where, **filters)
+            items = [read(r) for r in records]
+            more = offset + len(items) < total
+            return json_response(200, {"items": items, "count": len(items), "limit": limit, "offset": offset,
+                                       "next_offset": offset + limit if more else None, "total": total})
         records = svc(request).list_items(limit=limit + 1, offset=offset, deleted=trash, **filters)
         more = len(records) > limit
         items = [read(r) for r in records[:limit]]

@@ -7,7 +7,7 @@ export type SettingsWithTag = SettingsView & { etag: string | null };
 export const lumiApi = createApi({
   reducerPath: 'lumiApi',
   baseQuery: lumiBaseQuery,
-  tagTypes: ['Status', 'Settings'],
+  tagTypes: ['Status', 'Settings', 'Task', 'Note', 'Project'],
   endpoints: (build) => ({
     getStatus: build.query<BackendStatus, void>({
       query: () => ({ path: '/api/v2/status', timeoutMs: 8_000 }),

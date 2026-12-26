@@ -49,6 +49,12 @@ def build_router(version: int) -> APIRouter:
     router.add_api_route("/tasks/{task_id}/reopen", task_action("reopen"), methods=["POST"],
                          response_model=TaskRead, tags=["tasks"], summary="Mark not done (tells hooks: task.reopened)")
 
+    @router.get("/projects", tags=["tasks"], summary="Projects, for naming and filtering tasks (read-only)")
+    def list_projects(request: Request):
+        rows = services(request).store.projects.list_items(limit=500)
+        return json_response(200, sorted(({"id": r["id"], "name": r["name"]} for r in rows),
+                                         key=lambda p: p["name"].lower()))
+
     # ---------------- notes ----------------
     @router.get("/notes/search", response_model=list[SearchHit], tags=["notes"], summary="Search notes")
     def search_notes(request: Request, q: str = Query(min_length=1), limit: int = Query(default=20, ge=1, le=100)):

@@ -79,3 +79,80 @@ export interface SettingsChangeResult extends SettingsView {
   applied_now: string[];
   needs_restart: string[];
 }
+
+// ---------- M2: tasks, notes, history ----------
+
+/** v2 list answer. `total` is how many match the filters in all (tasks and notes). */
+export interface Page<T> {
+  items: T[];
+  count: number;
+  limit: number;
+  offset: number;
+  next_offset: number | null;
+  total?: number | null;
+}
+
+interface RecordBase {
+  id: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'cancelled';
+export type Priority = 'low' | 'normal' | 'high' | 'urgent';
+
+export interface Task extends RecordBase {
+  title: string;
+  notes: string;
+  status: TaskStatus;
+  priority: Priority;
+  /** UTC, ISO text */
+  due_at: string | null;
+  completed_at: string | null;
+  project_id: string | null;
+}
+
+export interface Note extends RecordBase {
+  title: string;
+  body: string;
+  tags: string[];
+  pinned: boolean;
+  project_id: string | null;
+}
+
+export type TaskValues = Pick<Task, 'title' | 'notes' | 'status' | 'priority' | 'due_at' | 'project_id'>;
+export type NoteValues = Pick<Note, 'title' | 'body' | 'tags' | 'pinned' | 'project_id'>;
+
+export interface Project {
+  id: string;
+  name: string;
+}
+
+/** One saved version of a record: a full copy of it right after the change. */
+export interface HistoryEntry {
+  version: number;
+  action: string;
+  changed_fields: string[];
+  actor: string;
+  changed_at: string;
+  snapshot: Record<string, unknown>;
+}
+
+export type TaskSort = 'updated' | 'created' | 'title' | 'due' | 'priority' | 'status';
+export type NoteSort = 'updated' | 'created' | 'title';
+
+export interface ListArgs {
+  q?: string;
+  sort?: TaskSort | NoteSort;
+  order?: 'asc' | 'desc';
+  trash?: boolean;
+  project_id?: string;
+  status?: TaskStatus;
+  priority?: Priority;
+  due_before?: string;
+  due_after?: string;
+  tag?: string;
+  pinned?: boolean;
+}

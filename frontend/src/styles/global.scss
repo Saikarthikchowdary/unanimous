@@ -82,3 +82,22 @@ pre {
     top: var(--space-2);
   }
 }
+
+mark {
+  background: #fde68a;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+.theme-dark mark {
+  background: #8a6d12;
+}
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--primary-text);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
