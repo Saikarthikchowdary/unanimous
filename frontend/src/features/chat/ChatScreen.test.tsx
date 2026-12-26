@@ -24,9 +24,12 @@ describe('Chat', () => {
     await user.keyboard('{Enter}');
 
     // The reply is shown as Lumi's (finished), with the model and cost, and the page moved to the conversation.
-    const reply = await screen.findByText(/東京の会議 🎉🇮🇳/);
-    expect(reply.textContent).toBe(ODD); // nothing lost or garbled, markup shown as text
-    expect(await screen.findByText(/claude-sonnet · <\$0\.01|claude-sonnet · \$0\.00/)).toBeInTheDocument();
+    // Every character arrived; the reply is shown as Markdown, and the <script> in it is not an element.
+    const reply = (await screen.findAllByRole('article', { name: 'Lumi' })).at(-1)!;
+    await waitFor(() => expect(reply).toHaveTextContent('नमस्ते! 東京の会議 🎉🇮🇳'));
+    expect(reply).toHaveTextContent('[2026-12-26 06:00:01] ERROR worker-3: timeout after 30000ms');
+    expect(document.querySelector('article script')).toBeNull();
+    expect((await screen.findAllByText(/model claude-sonnet/)).length).toBeGreaterThan(0);
     expect(bg.chatBodies[0]?.message).toBe(long);
     expect(screen.queryByText(/incomplete/i)).not.toBeInTheDocument();
     // The long message is folded behind "Show more".
@@ -109,8 +112,9 @@ describe('Chat', () => {
     await user.click(await screen.findByRole('textbox', { name: 'Message' }));
     await user.keyboard('Hello{Enter}');
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Lumi could not write a reply.');
+    expect(alert).toHaveTextContent('None of the models could answer.');
     expect(alert).toHaveTextContent('the provider is overloaded');
+    expect(within(alert).getByRole('button', { name: 'Send again' })).toBeInTheDocument();
   });
 
   it('with no API key, says what to do; past conversations still open', async () => {

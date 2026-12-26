@@ -1,0 +1,67 @@
+/**
+ * Shows text we do not control (model answers) as Markdown, safely.
+ *
+ * - Raw HTML in the text is never turned into elements (react-markdown drops it), so a <script>,
+ *   an onclick or an <iframe> cannot run.
+ * - Links: only http(s) and mailto open (in a new tab, without telling the site where you came from),
+ *   plus paths inside this app. Anything else (javascript:, data:, file:, vbscript:...) is shown as
+ *   "link blocked". A link whose words hide where it goes shows the real address next to it.
+ * - Images are not loaded: loading one would contact the internet. Their description is shown.
+ */
+import type { AnchorHTMLAttributes, ReactNode } from 'react';
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Link } from 'react-router';
+import { judgeLink } from '../lib/links';
+import styles from './SafeMarkdown.module.scss';
+
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  return '';
+}
+
+function SafeLink({ href, children }: AnchorHTMLAttributes<HTMLAnchorElement>) {
+  const verdict = judgeLink(href);
+  if (verdict.kind === 'blocked') {
+    return (
+      <span className={styles.blocked} title="Only web and email links can be opened">
+        {children} <span className={styles.chip}>link blocked: this type of link is not allowed</span>
+      </span>
+    );
+  }
+  if (verdict.kind === 'app') return <Link to={verdict.path}>{children}</Link>;
+  const words = textOf(children).trim();
+  const hidden = words !== '' && !words.includes(verdict.host) && words !== href;
+  return (
+    <>
+      <a href={href} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">
+        {children}
+      </a>
+      {hidden ? <span className={styles.host}> ({verdict.host})</span> : null}
+    </>
+  );
+}
+
+const COMPONENTS: Components = {
+  a: ({ href, children }) => <SafeLink href={href}>{children}</SafeLink>,
+  img: ({ alt }) => <span className={styles.chip}>image not loaded{alt ? `: ${alt}` : ''}</span>,
+  table: ({ children }) => (
+    <div className={styles.tableWrap}>
+      <table>{children}</table>
+    </div>
+  ),
+};
+
+/** Keep every link as it was written; SafeLink decides what may open. */
+const keepUrl = (url: string) => url;
+
+export function SafeMarkdown({ text }: { text: string }) {
+  return (
+    <div className={styles.md}>
+      <Markdown remarkPlugins={[remarkGfm]} components={COMPONENTS} urlTransform={keepUrl} skipHtml>
+        {text}
+      </Markdown>
+    </div>
+  );
+}

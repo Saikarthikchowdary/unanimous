@@ -4,6 +4,7 @@ import { seenUrls, server } from './server';
 import { db } from './fakeRecords';
 import { cal } from './fakeCalendar';
 import { bg } from './fakeJobs';
+import { llm } from './fakeLlm';
 
 // Screens load lazily; give them time on a busy machine.
 configure({ asyncUtilTimeout: 3000 });
@@ -17,6 +18,7 @@ afterEach(() => {
   db.reset();
   cal.reset();
   bg.reset();
+  llm.reset();
   localStorage.clear();
   sessionStorage.clear();
   document.documentElement.className = '';

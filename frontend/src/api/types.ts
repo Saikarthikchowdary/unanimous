@@ -268,14 +268,31 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   created_at: string;
-  data?: {
-    assistant?: string;
-    model?: string | null;
-    cost_usd?: string;
-    fallback_used?: boolean;
-    failed?: string;
-    actions?: { summary: string }[];
-  } | null;
+  data?: TurnData | null;
+}
+
+/** What one assistant turn changed (M5): one record, with a summary in words. */
+export interface ChatAction {
+  uid?: string;
+  op: string;
+  kind: string;
+  id: string | null;
+  before_version?: number | null;
+  after_version?: number | null;
+  summary: string;
+}
+
+/** Kept with each assistant message: who answered, with which models, what it cost and changed. */
+export interface TurnData {
+  assistant?: string;
+  model?: string | null;
+  models?: string[];
+  cost_usd?: string;
+  fallback_used?: boolean;
+  request_ids?: string[];
+  model_calls?: number;
+  failed?: string;
+  actions?: ChatAction[];
 }
 
 export interface ConversationDetail extends Conversation {
@@ -292,7 +309,141 @@ export interface ChatResult {
   cost_usd: string;
   fallback_used: boolean;
   warnings: { kind: string; message: string }[];
-  actions: { summary: string }[];
+  actions: ChatAction[];
+  assistant?: string;
+  models?: string[];
+  request_ids?: string[];
+  model_calls?: number;
+}
+
+// ---------- UI M5: models, assistants, cost ----------
+
+export interface LlmModel {
+  id: string;
+  provider: string;
+  display_name: string;
+  tier: number;
+  /** US$ per million tokens, exact decimal text */
+  input_price: string;
+  output_price: string;
+  cache_read_price: string | null;
+  cache_write_price: string | null;
+  context_window: number | null;
+  enabled: boolean;
+  price_checked_on: string | null;
+  notes: string;
+  available: boolean;
+  problem: string | null;
+}
+
+export interface LlmProvider {
+  name: string;
+  kind: string;
+  package: string;
+  key_env: string | null;
+  key_present: boolean | null;
+  enabled: boolean;
+  available: boolean;
+  problem: string | null;
+  models: LlmModel[];
+}
+
+export interface DefaultModelView {
+  model: string;
+  details: LlmModel | null;
+  fallback_order: string[];
+  assistant_models: Record<string, string>;
+}
+
+export interface SwitchCheck {
+  from: string | null;
+  to: string;
+  ok: boolean;
+  errors: { kind: string; message: string }[];
+  warnings: { kind: string; message: string }[];
+}
+
+export interface LlmSettings {
+  llm_max_retries: number;
+  llm_timeout_seconds: number;
+  llm_fallback_order: string[];
+  llm_fallback_on: string[];
+}
+
+export interface AssistantInfo {
+  name: string;
+  description: string;
+  changes_data: boolean;
+  model: string;
+  model_reason: string;
+  prompt_version: string;
+  prompt_source: string;
+}
+
+export interface UsageTotals {
+  attempts: number;
+  failed_attempts: number;
+  skipped_attempts: number;
+  input_tokens: number;
+  output_tokens: number;
+  requests: number;
+  failed_requests: number;
+}
+
+export interface UsageReport extends UsageTotals {
+  since: string | null;
+  until: string | null;
+  total_cost_usd: string;
+  group_by: string;
+  groups: (UsageTotals & { cost_usd: string; [key: string]: unknown })[];
+}
+
+/** One try at a model inside a request (a retry or a fallback is another try). */
+export interface LlmTry {
+  n: number;
+  model: string;
+  provider: string;
+  reason: string;
+  status: string;
+  error_kind: string | null;
+  error: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: string;
+  duration_ms: number | null;
+  waited_ms: number | null;
+}
+
+export interface LlmRequest {
+  id: string;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  purpose: string;
+  assistant: string | null;
+  conversation_id: string | null;
+  turn_id: string | null;
+  requested_model: string;
+  model_reason: string;
+  final_model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: string;
+  attempts: number;
+  error_kind: string | null;
+  error: string | null;
+  duration_ms: number | null;
+  tries?: LlmTry[];
+}
+
+/** An entry of the error's details.tried when no model could answer. */
+export interface FailedTry {
+  n: number;
+  model: string;
+  provider: string;
+  status: string;
+  error_kind: string | null;
+  error: string | null;
 }
 
 // ---------- UI M4: jobs, schedules, notifications, uploads ----------

@@ -26,7 +26,7 @@ describe('no outside requests', () => {
     await user.click(await screen.findByLabelText(/api token/i));
     await user.paste(TOKEN);
     await user.click(screen.getByRole('button', { name: /^connect$/i }));
-    await screen.findByText('Ask Lumi anything'); // Chat is the first screen
+    await screen.findByText('Ask the general assistant'); // Chat is the first screen
     expect(seenUrls.length).toBeGreaterThan(2);
     for (const url of seenUrls) expect(new URL(url).origin).toBe(BACKEND);
   });

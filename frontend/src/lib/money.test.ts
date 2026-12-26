@@ -1,4 +1,4 @@
-import { formatUsd } from './money';
+import { formatUsd, formatUsdExact, sumUsd } from './money';
 
 describe('formatUsd', () => {
   it('rounds exact decimal text to cents, half up', () => {
@@ -14,5 +14,19 @@ describe('formatUsd', () => {
   it('does not invent numbers from bad input', () => {
     expect(formatUsd('abc')).toBe('—');
     expect(formatUsd(null)).toBe('—');
+  });
+});
+
+describe('exact sums', () => {
+  it('adds costs exactly, with no float error', () => {
+    expect(sumUsd(['0.1', '0.2'])).toBe('0.3');
+    expect(sumUsd(['0', '0.003232', '0.001778'])).toBe('0.00501');
+    expect(sumUsd([])).toBe('0');
+    expect(sumUsd(['x'])).toBeNull();
+  });
+  it('shows every digit', () => {
+    expect(formatUsdExact('0.00501')).toBe('$0.00501');
+    expect(formatUsdExact('0')).toBe('$0.00');
+    expect(formatUsdExact('1234.5')).toBe('$1,234.50');
   });
 });

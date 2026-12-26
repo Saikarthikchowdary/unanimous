@@ -4,6 +4,7 @@ import { BACKEND, TOKEN, settingsView, status } from './fixtures';
 import { recordHandlers } from './fakeRecords';
 import { calendarHandlers } from './fakeCalendar';
 import { jobsHandlers } from './fakeJobs';
+import { llmHandlers } from './fakeLlm';
 
 const authed = (request: Request) => request.headers.get('Authorization') === `Bearer ${TOKEN}`;
 const refused = () =>
@@ -23,7 +24,13 @@ export const handlers = [
   ),
 ];
 
-export const server = setupServer(...handlers, ...recordHandlers, ...calendarHandlers, ...jobsHandlers);
+export const server = setupServer(
+  ...handlers,
+  ...recordHandlers,
+  ...calendarHandlers,
+  ...jobsHandlers,
+  ...llmHandlers,
+);
 
 /** Every URL the app asked for during a test. */
 export const seenUrls: string[] = [];

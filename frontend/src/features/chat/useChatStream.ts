@@ -22,7 +22,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { chatApi } from '../../api/chatApi';
 import { isApiProblem, type ApiProblem } from '../../api/problems';
 import { streamEvents } from '../../api/stream';
-import type { ChatResult, ConversationDetail } from '../../api/types';
+import type { ChatAction, ChatResult, ConversationDetail, FailedTry } from '../../api/types';
 import { useAppDispatch, useAppSelector } from '../../app/hooks';
 import type { AppDispatch } from '../../app/store';
 import { frameBuffer, type FrameBuffer } from '../../lib/frameBuffer';
@@ -37,6 +37,10 @@ export interface ChatTurn {
   text: string;
   pieces: number;
   problem: ApiProblem | null;
+  /** when no model could answer: every try (model, what went wrong) */
+  tried: FailedTry[];
+  /** changes the assistant made before it failed */
+  partialActions: ChatAction[];
   result: ChatResult | null;
   /** "Continue" found the reply the backend had finished after all */
   recovered: boolean;
@@ -48,6 +52,8 @@ const EMPTY: ChatTurn = {
   text: '',
   pieces: 0,
   problem: null,
+  tried: [],
+  partialActions: [],
   result: null,
   recovered: false,
 };
@@ -142,7 +148,16 @@ export function useChatStream({ onFinished }: { onFinished: (result: ChatResult)
             end('idle', null, data.result ?? null);
             return;
           } else if (event.event === 'error') {
-            const data = JSON.parse(event.data) as { code: string; message: string };
+            const data = JSON.parse(event.data) as {
+              code: string;
+              message: string;
+              details?: { tried?: FailedTry[]; actions?: ChatAction[] };
+            };
+            setTurn((t) => ({
+              ...t,
+              tried: data.details?.tried ?? [],
+              partialActions: data.details?.actions ?? [],
+            }));
             end('failed', {
               kind: data.code.startsWith('llm_') ? 'unavailable' : 'server',
               code: data.code,

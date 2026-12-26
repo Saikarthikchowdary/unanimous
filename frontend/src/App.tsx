@@ -31,6 +31,15 @@ const JobsScreen = lazy(() => import('./features/jobs/JobsScreen').then((m) => (
 const SchedulePage = lazy(() =>
   import('./features/jobs/SchedulePage').then((m) => ({ default: m.SchedulePage })),
 );
+const ModelsScreen = lazy(() =>
+  import('./features/models/ModelsScreen').then((m) => ({ default: m.ModelsScreen })),
+);
+const AssistantsScreen = lazy(() =>
+  import('./features/models/AssistantsScreen').then((m) => ({ default: m.AssistantsScreen })),
+);
+const UsageScreen = lazy(() =>
+  import('./features/models/UsageScreen').then((m) => ({ default: m.UsageScreen })),
+);
 const FilesScreen = lazy(() =>
   import('./features/files/FilesScreen').then((m) => ({ default: m.FilesScreen })),
 );
@@ -63,6 +72,9 @@ export function App() {
               <Route path="/notes" element={<NotesScreen />} />
               <Route path="/notes/:noteId" element={<NotesScreen />} />
               <Route path="/notes/:noteId/history" element={<NotesScreen history />} />
+              <Route path="/models" element={<ModelsScreen />} />
+              <Route path="/assistants" element={<AssistantsScreen />} />
+              <Route path="/usage" element={<UsageScreen />} />
               <Route path="/calendar" element={<CalendarScreen />} />
               <Route path="/files" element={<FilesScreen />} />
               {ALL_ITEMS.filter((item) => item.milestone > BUILT).map((item) => (

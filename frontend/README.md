@@ -21,13 +21,13 @@ The backend only accepts browser calls from the addresses in `cors_origins` (def
 
 ## Check it
 
-| Command | What it does |
-|---|---|
-| `npm run typecheck` | TypeScript, strict |
-| `npm run lint` | ESLint. It also blocks forbidden libraries (axios, lodash, moment…) |
-| `npm run test` | Vitest + Testing Library + MSW. No backend, LLM or internet needed |
-| `npm run check` | all three |
-| `npm run build` | production build in `dist/`, with a Content-Security-Policy |
+| Command             | What it does                                                        |
+| ------------------- | ------------------------------------------------------------------- |
+| `npm run typecheck` | TypeScript, strict                                                  |
+| `npm run lint`      | ESLint. It also blocks forbidden libraries (axios, lodash, moment…) |
+| `npm run test`      | Vitest + Testing Library + MSW. No backend, LLM or internet needed  |
+| `npm run check`     | all three                                                           |
+| `npm run build`     | production build in `dist/`, with a Content-Security-Policy         |
 
 ## How it is put together
 
@@ -36,7 +36,8 @@ src/
   api/          the one way to call the backend: client.ts (token, timeout, cancel, errors),
                 problems.ts (plain-words errors), types.ts (hand-written), lumiApi.ts (RTK Query)
   app/          store, typed hooks, theme, crash boundary
-  components/   our own building blocks: Button, Field, Banner, Badge, Dialog, Toaster, Panel, Icon, Logo
+  components/   our own building blocks: Button, Field, Banner, Badge, Dialog, Toaster, Panel, Icon, Logo,
+                SafeMarkdown (model text shown safely)
   features/
     connection/ Connect screen, the form rules, the connection test, where the token is kept
     shell/      rail, top bar, status pill, banners, the status poll
@@ -45,11 +46,13 @@ src/
     tasks/ notes/  UI M2 screens
     calendar/   UI M3: month/week/day views, event editor, phrase box, "which events change" dialog
     files/      UI M3: allowed folders and the file browser
-    chat/       UI M4: chat with streaming replies, Stop, Retry / Continue
+    chat/       UI M4: chat with streaming replies, Stop, Retry / Continue; M5: assistants, change cards, cost per reply
     jobs/       UI M4: jobs queue, reminders, daily briefing, missed work, uploads; the live feed
+    models/     UI M5: models and the default, assistants, usage & cost
   lib/          money (exact decimal text), relative time, time zones (tz.ts), our calendar helper
                 (calendar.ts), repeat rules (rrule.ts), line diff and merge (diff.ts), SSE reader (sse.ts),
-                once-per-frame text buffer (frameBuffer.ts), resumable uploads (uploader.ts)
+                once-per-frame text buffer (frameBuffer.ts), resumable uploads (uploader.ts),
+                exact money sums (money.ts), which links may open (links.ts)
   styles/       design tokens (from the Lumi asset pack), mixins, global styles
   test/         MSW pretend backend, fixtures, the no-outside-requests test
 ```

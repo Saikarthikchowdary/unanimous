@@ -22,6 +22,9 @@ export const lumiApi = createApi({
     'Schedule',
     'Notification',
     'Upload',
+    'Model',
+    'Assistant',
+    'Usage',
   ],
   endpoints: (build) => ({
     getStatus: build.query<BackendStatus, void>({

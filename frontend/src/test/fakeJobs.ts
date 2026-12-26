@@ -7,7 +7,16 @@
  * keeps going until the app stops it), or 'error' (an error event).
  */
 import { http, HttpResponse } from 'msw';
-import type { ChatMessage, Conversation, Job, JobKind, Notification, Schedule, Upload } from '../api/types';
+import type {
+  ChatMessage,
+  Conversation,
+  Job,
+  JobKind,
+  Notification,
+  Schedule,
+  TurnData,
+  Upload,
+} from '../api/types';
 import { BACKEND } from './fixtures';
 
 const V2 = `${BACKEND}/api/v2`;
@@ -22,6 +31,10 @@ export interface ChatScript {
   reply?: string;
   /** milliseconds between pieces */
   gap?: number;
+  /** M5: what the finished turn says (model, cost, actions, request ids...) */
+  turn?: Partial<TurnData>;
+  /** M5: the error event's details (e.g. every try when no model could answer) */
+  errorDetails?: Record<string, unknown>;
 }
 
 export const bg = {
@@ -29,6 +42,7 @@ export const bg = {
   chatScripts: [] as ChatScript[],
   chatBodies: [] as { message: string; conversation_id?: string }[],
   chatAborted: 0,
+  chatAssistants: [] as string[],
   jobs: [] as Job[],
   kinds: [] as JobKind[],
   reminders: [] as Schedule[],
@@ -46,6 +60,7 @@ export const bg = {
     this.chatScripts.length = 0;
     this.chatBodies.length = 0;
     this.chatAborted = 0;
+    this.chatAssistants.length = 0;
     this.jobs.length = 0;
     this.kinds.length = 0;
     this.reminders.length = 0;
@@ -185,7 +200,7 @@ function chatStream(request: Request, script: ChatScript, conversationId: string
           role: 'assistant',
           content: script.reply ?? reply,
           created_at: NOW,
-          data: { model: 'claude-sonnet', cost_usd: '0.0020' },
+          data: { model: 'claude-sonnet', cost_usd: '0.0020', ...script.turn },
         });
         controller.enqueue(
           sse('done', {
@@ -199,6 +214,7 @@ function chatStream(request: Request, script: ChatScript, conversationId: string
               fallback_used: false,
               warnings: [],
               actions: [],
+              ...script.turn,
             },
           }),
         );
@@ -208,7 +224,7 @@ function chatStream(request: Request, script: ChatScript, conversationId: string
           sse('error', {
             code: 'llm_unavailable',
             message: script.errorMessage ?? 'Every model failed.',
-            details: {},
+            details: script.errorDetails ?? {},
           }),
         );
         controller.close();
@@ -262,6 +278,7 @@ export const jobsHandlers = [
   http.post(`${V2}/assistants/:name/chat/stream`, async ({ request }) => {
     const body = (await json(request)) as { message: string; conversation_id?: string };
     bg.chatBodies.push(body);
+    bg.chatAssistants.push(new URL(request.url).pathname.split('/')[4] ?? '');
     let id = body.conversation_id;
     if (!id) id = seedConversation(body.message.slice(0, 40), []);
     const convo = bg.conversations.get(id)!;

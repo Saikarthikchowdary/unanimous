@@ -1,20 +1,22 @@
 import { useCallback, useState, type KeyboardEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useGetConversationQuery, useListConversationsQuery } from '../../api/chatApi';
 import { lumiApi, useGetStatusQuery } from '../../api/lumiApi';
 import type { ApiProblem } from '../../api/problems';
 import type { ChatMessage, ChatResult, Conversation } from '../../api/types';
 import { useAppDispatch } from '../../app/hooks';
 import { Chip } from '../../components/Badge';
+import { SafeMarkdown } from '../../components/SafeMarkdown';
 import { Banner } from '../../components/Banner';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { SkeletonRows, StatePanel } from '../../components/Panel';
-import { formatUsd } from '../../lib/money';
 import { friendlyDay } from '../../lib/tz';
 import { useTimeZone } from '../../lib/useTimeZone';
 import { ListError } from '../records/ListStates';
 import styles from './Chat.module.scss';
+import { assistantLabel, CHAT_ASSISTANTS } from './assistants';
+import { ActionCards, CostLine, FailedReply } from './TurnParts';
 import { useChatStream, type ChatTurn } from './useChatStream';
 
 export const MAX_MESSAGE = 20_000;
@@ -28,6 +30,13 @@ export function ChatScreen() {
   const status = useGetStatusQuery();
   const list = useListConversationsQuery();
   const conversation = useGetConversationQuery(conversationId ?? '', { skip: !conversationId });
+  const [params] = useSearchParams();
+  // A conversation belongs to the assistant that answered in it; a new chat uses the chosen tab.
+  const answeredBy = conversation.data?.messages.findLast((m) => m.role === 'assistant')?.data?.assistant;
+  const chosen = params.get('assistant');
+  const assistant =
+    (conversationId ? answeredBy : null) ??
+    (CHAT_ASSISTANTS.some((a) => a.name === chosen) ? chosen! : 'general');
 
   const onFinished = useCallback(
     (result: ChatResult) => {
@@ -45,15 +54,15 @@ export function ChatScreen() {
     chat.turn.phase !== 'idle' ||
     (chat.turn.result !== null && !saved.some((m) => m.id === chat.turn.result?.message_id));
 
-  const startNew = () => {
+  const startNew = (name = assistant) => {
     chat.clear();
-    void navigate('/chat');
+    void navigate(name === 'general' ? '/chat' : `/chat?assistant=${name}`);
   };
 
   return (
     <div className={styles.layout}>
       <aside className={styles.side} aria-label="Conversations">
-        <Button variant="primary" icon="plus" onClick={startNew}>
+        <Button variant="primary" icon="plus" onClick={() => startNew()}>
           New chat
         </Button>
         <ConversationList
@@ -71,8 +80,21 @@ export function ChatScreen() {
           <h1 className={styles.title}>
             {conversation.data?.title || (conversationId ? 'Conversation' : 'New chat')}
           </h1>
-          <span className={styles.muted}>Personal assistant</span>
+          <span className={styles.muted}>{assistantLabel(assistant)} assistant</span>
         </header>
+        <div className={styles.tabs} role="group" aria-label="Talk to">
+          {CHAT_ASSISTANTS.map((a) => (
+            <button
+              key={a.name}
+              type="button"
+              className={a.name === assistant ? styles.tabOn : styles.tab}
+              aria-pressed={a.name === assistant}
+              onClick={() => a.name !== assistant && startNew(a.name)}
+            >
+              <Icon name={a.icon} size={14} /> {a.label}
+            </button>
+          ))}
+        </div>
 
         {keyMissing ? (
           <Banner tone="warn" icon="key-round" title="No API key, so Lumi cannot write replies.">
@@ -93,7 +115,10 @@ export function ChatScreen() {
             />
           ) : null}
           {!conversationId && !showTurn ? (
-            <StatePanel illustration="empty-inbox" title="Ask Lumi anything">
+            <StatePanel
+              illustration="empty-inbox"
+              title={`Ask the ${assistantLabel(assistant).toLowerCase()} assistant`}
+            >
               Your messages and Lumi's replies stay on this computer. Only the text you send goes to the
               model.
             </StatePanel>
@@ -118,7 +143,7 @@ export function ChatScreen() {
         <Composer
           busy={chat.busy}
           disabled={keyMissing}
-          onSend={(text) => void chat.send(text, { conversationId })}
+          onSend={(text) => void chat.send(text, { conversationId, assistant })}
           onStop={chat.stop}
         />
       </section>
@@ -196,27 +221,10 @@ function MessageBubble({ message }: { message: ChatMessage }) {
       className={`${styles.msg} ${mine ? styles.mine : styles.theirs}`}
       aria-label={mine ? 'You' : 'Lumi'}
     >
-      <MessageText text={message.content} />
-      {!mine && (data.model || data.cost_usd) ? (
-        <p className={styles.meta}>
-          {data.model ?? 'model unknown'}
-          {data.fallback_used ? ' (fallback)' : ''} · {formatUsd(data.cost_usd ?? '0')}
-        </p>
-      ) : null}
-      {!mine && data.actions?.length ? <Actions actions={data.actions} /> : null}
+      {mine ? <MessageText text={message.content} /> : <SafeMarkdown text={message.content} />}
+      {!mine && data.actions?.length ? <ActionCards actions={data.actions} /> : null}
+      {!mine && (data.model || data.cost_usd) ? <CostLine data={data} /> : null}
     </article>
-  );
-}
-
-function Actions({ actions }: { actions: { summary: string }[] }) {
-  return (
-    <ul className={styles.actions} aria-label="What this reply changed">
-      {actions.map((a, i) => (
-        <li key={i}>
-          <Icon name="check" size={14} /> {a.summary}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -239,14 +247,19 @@ function LiveTurn({
         </article>
       ) : null}
       {turn.phase === 'failed' ? (
-        <FailedReply problem={turn.problem} onRetry={onRetry} />
+        <FailedReply
+          problem={turn.problem}
+          tried={turn.tried}
+          actions={turn.partialActions}
+          onRetry={onRetry}
+        />
       ) : (
         <article
           className={`${styles.msg} ${styles.theirs} ${unfinished ? styles.unfinished : ''}`}
           aria-label={finished ? 'Lumi' : 'Lumi (reply not finished)'}
           aria-busy={turn.phase === 'streaming'}
         >
-          {turn.text ? <MessageText text={turn.text} /> : null}
+          {turn.text ? finished ? <SafeMarkdown text={turn.text} /> : <MessageText text={turn.text} /> : null}
           {turn.phase === 'streaming' ? (
             <p className={styles.meta}>
               <span className={styles.caret} aria-hidden="true" />
@@ -254,12 +267,8 @@ function LiveTurn({
               {turn.pieces ? `${turn.pieces} pieces received` : 'waiting for the first words'}
             </p>
           ) : null}
-          {finished && turn.result ? (
-            <p className={styles.meta}>
-              {turn.result.model ?? 'model unknown'} · {formatUsd(turn.result.cost_usd)}
-            </p>
-          ) : null}
-          {finished && turn.result?.actions.length ? <Actions actions={turn.result.actions} /> : null}
+          {finished && turn.result?.actions.length ? <ActionCards actions={turn.result.actions} /> : null}
+          {finished && turn.result ? <CostLine data={turn.result} /> : null}
           {turn.phase === 'stopped' ? (
             <div className={styles.endRow} role="status">
               <Chip>Stopped by you</Chip>
@@ -292,25 +301,6 @@ function LiveTurn({
         </Banner>
       ) : null}
     </>
-  );
-}
-
-function FailedReply({ problem, onRetry }: { problem: ApiProblem | null; onRetry: () => void }) {
-  const offline = problem?.kind === 'unreachable' || problem?.kind === 'timeout';
-  return (
-    <Banner
-      tone="error"
-      icon={offline ? 'wifi-off' : 'circle-alert'}
-      role="alert"
-      title={offline ? 'The backend is not reachable. Nothing was sent.' : 'Lumi could not write a reply.'}
-      action={
-        <Button size="small" icon="refresh-cw" onClick={onRetry}>
-          Try again
-        </Button>
-      }
-    >
-      {problem?.message}
-    </Banner>
   );
 }
 

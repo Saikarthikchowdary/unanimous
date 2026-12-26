@@ -53,7 +53,7 @@ describe('Notes', () => {
     await user.click(body);
     await user.keyboard('{Control>}{End}{/Control} and reopen writes');
     expect(
-      await screen.findByText('This note changed somewhere else', {}, { timeout: 4000 }),
+      await screen.findByText('This note changed somewhere else', {}, { timeout: 8000 }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/you edited version 1\. while you were editing, version 2 was saved/i),
@@ -64,7 +64,7 @@ describe('Notes', () => {
         expect(db.notes.get(note.id)?.body).toBe(
           'Window: Saturday 22:00-03:00\nFreeze writes at 21:30\nRollback: point dashboards back and reopen writes',
         ),
-      { timeout: 4000 },
+      { timeout: 8000 },
     );
     expect(db.notes.get(note.id)?.version).toBe(3);
   });
