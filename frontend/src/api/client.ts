@@ -23,6 +23,8 @@ export interface RequestOptions {
   path: string;
   query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
+  /** bytes sent as they are (an upload piece), instead of a JSON body */
+  raw?: Blob | ArrayBuffer;
   headers?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -128,7 +130,10 @@ export async function request<T>(connection: Connection, options: RequestOptions
   const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
   if (connection.token) headers.Authorization = `Bearer ${connection.token}`;
   let body: BodyInit | undefined;
-  if (options.body !== undefined) {
+  if (options.raw !== undefined) {
+    headers['Content-Type'] = 'application/octet-stream';
+    body = options.raw;
+  } else if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(options.body);
   }

@@ -25,6 +25,12 @@ const NotesScreen = lazy(() =>
 const CalendarScreen = lazy(() =>
   import('./features/calendar/CalendarScreen').then((m) => ({ default: m.CalendarScreen })),
 );
+const ChatScreen = lazy(() => import('./features/chat/ChatScreen').then((m) => ({ default: m.ChatScreen })));
+const JobsLayout = lazy(() => import('./features/jobs/JobsScreen').then((m) => ({ default: m.JobsLayout })));
+const JobsScreen = lazy(() => import('./features/jobs/JobsScreen').then((m) => ({ default: m.JobsScreen })));
+const SchedulePage = lazy(() =>
+  import('./features/jobs/SchedulePage').then((m) => ({ default: m.SchedulePage })),
+);
 const FilesScreen = lazy(() =>
   import('./features/files/FilesScreen').then((m) => ({ default: m.FilesScreen })),
 );
@@ -44,8 +50,13 @@ export function App() {
                 </RequireConnection>
               }
             >
-              {/* Until Chat arrives (M4), Tasks is the first screen. */}
-              <Route index element={<Navigate to="/tasks" replace />} />
+              <Route index element={<Navigate to="/chat" replace />} />
+              <Route path="/chat" element={<ChatScreen />} />
+              <Route path="/chat/:conversationId" element={<ChatScreen />} />
+              <Route path="/jobs" element={<JobsLayout />}>
+                <Route index element={<JobsScreen />} />
+                <Route path="schedule" element={<SchedulePage />} />
+              </Route>
               <Route path="/settings" element={<SettingsScreen />} />
               <Route path="/tasks" element={<TasksScreen />} />
               <Route path="/tasks/:taskId" element={<TasksScreen />} />
@@ -57,7 +68,7 @@ export function App() {
               {ALL_ITEMS.filter((item) => item.milestone > BUILT).map((item) => (
                 <Route key={item.path} path={`${item.path}/*`} element={<NotBuiltYet item={item} />} />
               ))}
-              <Route path="*" element={<Navigate to="/tasks" replace />} />
+              <Route path="*" element={<Navigate to="/chat" replace />} />
             </Route>
           </Routes>
         </Suspense>

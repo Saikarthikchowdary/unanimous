@@ -113,6 +113,7 @@ Rules and reasons: `docs/m3-design.md`.
   what happens to work missed while the computer was off (run late, merged, or dropped).
 * **Reminders:** `POST /api/v2/reminders {"title": "Call the bank", "when": "Monday at 7am"}`
   (or `"at"`, optional `"repeat": "FREQ=DAILY"`, `"floating": true` to follow you when you travel).
+  Change one: `PATCH /api/v2/reminders/{id}` (title, note, `at`/`when`, `repeat`, or `{"enabled": false}` to pause).
   **Briefing:** `PUT /api/v2/briefing/schedule {"time": "07:30"}`; it waits in
   `GET /api/v2/notifications`. `GET /api/v2/briefing/stream` sends it word by word.
 * **Uploads:** `POST /api/v2/uploads`, then `PUT` pieces with `Content-Range`; after a dropped
@@ -205,7 +206,7 @@ Details: `docs/m7-design.md`. Decisions: `docs/gap-log.md` G102–G127.
 
 ## The user interface (Lumi)
 
-A web app in `frontend/` (React + TypeScript). Start the backend, then `cd frontend`, `npm install`, `npm run dev`, and open http://127.0.0.1:5173. Connect with `127.0.0.1:8765` and your API token. The UI calls nothing but your backend. Built so far: connection, settings (UI M1); tasks, notes, history, trash and the "changed elsewhere" screen (UI M2); calendar (month/week/day, repeats, time zones, clock changes) and allowed folders with a file browser (UI M3). Details: `frontend/README.md`; milestone notes and decisions: `docs/ui/`.
+A web app in `frontend/` (React + TypeScript). Start the backend, then `cd frontend`, `npm install`, `npm run dev`, and open http://127.0.0.1:5173. Connect with `127.0.0.1:8765` and your API token. The UI calls nothing but your backend. Built so far: connection, settings (UI M1); tasks, notes, history, trash and the "changed elsewhere" screen (UI M2); calendar (month/week/day, repeats, time zones, clock changes) and allowed folders with a file browser (UI M3); chat with streaming replies and Stop, the jobs queue, reminders, the daily briefing, missed work and resumable uploads (UI M4). Details: `frontend/README.md`; milestone notes and decisions: `docs/ui/`.
 
 ## Demonstrations
 

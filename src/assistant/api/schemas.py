@@ -370,6 +370,7 @@ class ScheduleRead(BaseModel):
     type: str
     kind: str
     title: str
+    note: str = ""
     start_local: str
     timezone: str | None
     floating: bool
@@ -382,6 +383,18 @@ class ScheduleRead(BaseModel):
     last_occurrence: str | None
     fired_count: int
     created_at: datetime
+
+
+class ReminderChange(Strict):
+    """UI M4: only the fields sent change. repeat: null = stop repeating."""
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    at: AwareDatetime | None = None
+    when: str | None = Field(default=None, max_length=200)
+    repeat: str | None = Field(default=None, max_length=500)
+    timezone: str | None = None
+    floating: bool | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    enabled: bool | None = None
 
 
 class BriefingScheduleSet(Strict):

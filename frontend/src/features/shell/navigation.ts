@@ -58,6 +58,6 @@ export const NAV: NavGroup[] = [
 ];
 
 /** Screens that exist in this build. */
-export const BUILT = 3;
+export const BUILT = 4;
 
 export const ALL_ITEMS = NAV.flatMap((group) => group.items);

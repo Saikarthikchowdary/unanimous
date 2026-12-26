@@ -59,6 +59,7 @@ class ScheduleService:
         zone = schedule["timezone"] or self.settings().timezone
         upcoming = schedule["next_run_at"]
         return {**schedule, "floating": schedule["timezone"] is None, "zone_now": zone,
+                "note": (schedule.get("payload") or {}).get("note", ""),
                 "next_run_local": upcoming.astimezone(ZoneInfo(zone)).isoformat() if upcoming else None,
                 "type": next((name for name, kind in KINDS.items() if kind == schedule["kind"]), schedule["kind"])}
 
@@ -106,6 +107,61 @@ class ScheduleService:
         start_local = at.astimezone(ZoneInfo(zone)).strftime(KEY_FORMAT)
         return self._create("reminder.fire", title, start_local, None if floating else zone, zone, repeat,
                             {"note": note[:2000]}, now)
+
+    def update_reminder(self, schedule_id: str, changes: dict) -> dict:
+        """UI M4: edit a reminder. changes may hold title, note, at or when (a new time), repeat (None = no
+        repeat), timezone, floating, enabled. Only what is given changes. A new time or rule counts from now:
+        runs of the new time that would have been before now were never asked for, so they are not "missed"."""
+        try:
+            current = self.store.schedules.get(schedule_id)
+        except NotFoundError as exc:
+            raise NotFound(str(exc)) from None
+        if current["kind"] != KINDS["reminder"]:
+            raise InvalidInput("only reminders are edited here (the briefing has PUT /briefing/schedule)")
+        if "at" in changes and "when" in changes and changes["at"] is not None and changes["when"] is not None:
+            raise InvalidInput("give either 'at' or 'when', not both")
+        values: dict = {}
+        if "title" in changes:
+            title = (changes["title"] or "").strip()
+            if not 1 <= len(title) <= 300:
+                raise InvalidInput("title must be 1-300 characters")
+            values["title"] = title
+        if "note" in changes:
+            values["payload"] = {**(current.get("payload") or {}), "note": (changes["note"] or "")[:2000]}
+        floating = changes.get("floating", current["timezone"] is None)
+        if floating and changes.get("timezone"):
+            raise InvalidInput("a floating reminder follows the timezone setting; do not give a timezone too")
+        zone = _zone(changes.get("timezone") or current["timezone"] or self.settings().timezone)
+        stored_zone = None if floating else zone
+        now = self.clock.now()
+        start_local = current["start_local"]
+        if changes.get("when") is not None:
+            parsed = parse_phrase(changes["when"], now, zone)
+            if parsed is None:
+                raise InvalidInput(f"could not understand the time {changes['when']!r}; try 'tomorrow at 9am'")
+            at = parsed["at"]
+            if parsed["all_day"]:
+                at = datetime.combine(at.date(), DAY_ONLY_TIME, ZoneInfo(zone))
+            start_local = at.astimezone(ZoneInfo(zone)).strftime(KEY_FORMAT)
+        elif changes.get("at") is not None:
+            if changes["at"].tzinfo is None:
+                raise InvalidInput("'at' must include a time zone, e.g. 2026-03-09T07:00:00+05:30")
+            start_local = changes["at"].astimezone(ZoneInfo(zone)).strftime(KEY_FORMAT)
+        rule = self._rule(changes["repeat"], start_local, zone) if "repeat" in changes else current["rule"]
+        timing = (start_local, rule, stored_zone) != (current["start_local"], current["rule"], current["timezone"])
+        enabled = changes.get("enabled", current["enabled"])
+        if timing or (enabled and not current["enabled"]):
+            upcoming = next_occurrence({"start_local": start_local, "rule": rule, "timezone": stored_zone}, zone, now)
+            if upcoming is None:
+                raise InvalidInput("that time has already passed" if not rule else
+                                   "this repeat rule has no times left in the future")
+            values.update({"start_local": start_local, "rule": rule, "timezone": stored_zone,
+                           "next_run_at": upcoming[1], "zone_used": zone, "last_run_at": now})
+        values["enabled"] = bool(enabled)
+        self.store.schedules.update(schedule_id, values, now)
+        observability.record("schedule.changed", schedule_id=schedule_id, fields=sorted(changes))
+        self.jobs.hub.publish("schedule", schedule_id, "changed", {"kind": current["kind"]})
+        return self.get(schedule_id)
 
     def _create(self, kind, title, start_local, stored_zone, zone, repeat, payload, now, schedule_id=None) -> dict:
         rule = self._rule(repeat, start_local, zone)

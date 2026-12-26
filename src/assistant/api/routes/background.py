@@ -4,7 +4,7 @@
                    GET /jobs/kinds (the missed-work table), POST /jobs/kinds/{kind}/pause, /resume
     activity       GET /activity - the starting picture for one screen that shows everything
     feed           GET /feed (Server-Sent Events) - then live updates about everything
-    reminders      POST/GET /reminders, GET/DELETE /schedules/{id}, GET /schedules
+    reminders      POST/GET /reminders, PATCH /reminders/{id} (UI M4), GET/DELETE /schedules/{id}, GET /schedules
     briefing       PUT/GET/DELETE /briefing/schedule, GET /briefing, GET /briefing/stream (SSE)
     notifications  GET /notifications, POST /notifications/{id}/read
     uploads        POST /uploads, PUT /uploads/{id} (Content-Range), GET, DELETE (cancel)
@@ -22,7 +22,7 @@ from assistant.api import streams
 from assistant.api.http import idempotent, json_response
 from assistant.api.routes.records import IDEMPOTENCY_KEY
 from assistant.api.schemas import (
-    BriefingScheduleSet, CalendarImportStart, JobKindRead, JobRead, NotificationRead, Page, ReminderCreate,
+    BriefingScheduleSet, CalendarImportStart, JobKindRead, JobRead, NotificationRead, Page, ReminderChange, ReminderCreate,
     ScheduleRead, UploadRead, UploadStart,
 )
 from assistant.api.security import require_token
@@ -143,6 +143,14 @@ def build_background_router() -> APIRouter:
                 floating=body.floating, note=body.note)
             return 201, schedule_read(schedule), {"Location": f"/api/v2/schedules/{schedule['id']}"}
         return idempotent(request, body.model_dump(mode="json"), action)
+
+    @router.patch("/reminders/{schedule_id}", response_model=ScheduleRead, tags=["reminders"],
+                  summary="Edit a reminder: only the fields sent change (UI M4)")
+    def change_reminder(request: Request, schedule_id: str, body: ReminderChange):
+        changes = {k: getattr(body, k) for k in body.model_fields_set}
+        if not changes:
+            raise InvalidInput("send at least one field to change")
+        return json_response(200, schedule_read(services(request).schedules.update_reminder(schedule_id, changes)))
 
     @router.get("/reminders", response_model=list[ScheduleRead], tags=["reminders"], summary="Your reminders")
     def list_reminders(request: Request):

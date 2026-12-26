@@ -250,3 +250,151 @@ export interface FileEntry {
 }
 
 export type PathLocation = { inside: false } | { inside: true; workspace: string; path: string };
+
+// ---------- UI M4: chat ----------
+
+export interface Conversation {
+  id: string;
+  title: string;
+  pinned: boolean;
+  last_activity_at: string;
+  created_at: string;
+  version: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  created_at: string;
+  data?: {
+    assistant?: string;
+    model?: string | null;
+    cost_usd?: string;
+    fallback_used?: boolean;
+    failed?: string;
+    actions?: { summary: string }[];
+  } | null;
+}
+
+export interface ConversationDetail extends Conversation {
+  messages: ChatMessage[];
+  summary: string | null;
+}
+
+/** The "done" event's result: the finished turn. */
+export interface ChatResult {
+  conversation_id: string;
+  message_id: string;
+  reply: string;
+  model: string | null;
+  cost_usd: string;
+  fallback_used: boolean;
+  warnings: { kind: string; message: string }[];
+  actions: { summary: string }[];
+}
+
+// ---------- UI M4: jobs, schedules, notifications, uploads ----------
+
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'dead' | 'cancelled' | 'dropped';
+
+export interface JobAttempt {
+  attempt: number;
+  started_at: string;
+  finished_at: string | null;
+  outcome: string | null;
+  error: string | null;
+  duration_ms: number | null;
+}
+
+export interface Job {
+  id: number;
+  kind: string;
+  status: JobStatus;
+  priority: number;
+  attempts: number;
+  max_attempts: number;
+  run_at: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  cancel_requested: boolean;
+  progress: { done: number; total: number | null; message: string | null } | null;
+  result: Record<string, unknown> | null;
+  last_error: string | null;
+  note: string | null;
+  schedule_id: string | null;
+  payload: Record<string, unknown>;
+  attempt_log?: JobAttempt[] | null;
+}
+
+export interface JobKind {
+  kind: string;
+  description: string;
+  priority: number;
+  max_attempts: number | null;
+  concurrency: number | null;
+  missed_once: string;
+  missed_repeating: string;
+  why: string;
+  paused: boolean;
+  running: number;
+}
+
+export interface Schedule {
+  id: string;
+  type: 'reminder' | 'briefing' | 'maintenance' | string;
+  kind: string;
+  title: string;
+  note: string;
+  start_local: string;
+  timezone: string | null;
+  floating: boolean;
+  zone_now: string;
+  rule: string | null;
+  enabled: boolean;
+  next_run_at: string | null;
+  next_run_local: string | null;
+  last_run_at: string | null;
+  last_occurrence: string | null;
+  fired_count: number;
+  created_at: string;
+}
+
+export interface Notification {
+  id: number;
+  kind: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  due_at: string | null;
+  late_seconds: number | null;
+  schedule_id: string | null;
+  job_id: number | null;
+  created_at: string;
+  read_at: string | null;
+}
+
+export type UploadStatus = 'receiving' | 'checking' | 'stored' | 'rejected' | 'cancelled' | 'expired';
+
+export interface Upload {
+  id: string;
+  filename: string;
+  size: number;
+  received: number;
+  next_offset: number | null;
+  remaining: number;
+  max_chunk_bytes: number;
+  status: UploadStatus;
+  workspace: string;
+  folder: string;
+  action: string;
+  detected: string | null;
+  reason: string | null;
+  notes: string[];
+  stored_path: string | null;
+  job_id: number | null;
+  created_at: string;
+  expires_at: string;
+}

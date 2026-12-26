@@ -45,8 +45,11 @@ src/
     tasks/ notes/  UI M2 screens
     calendar/   UI M3: month/week/day views, event editor, phrase box, "which events change" dialog
     files/      UI M3: allowed folders and the file browser
+    chat/       UI M4: chat with streaming replies, Stop, Retry / Continue
+    jobs/       UI M4: jobs queue, reminders, daily briefing, missed work, uploads; the live feed
   lib/          money (exact decimal text), relative time, time zones (tz.ts), our calendar helper
-                (calendar.ts), repeat rules (rrule.ts), line diff and merge (diff.ts)
+                (calendar.ts), repeat rules (rrule.ts), line diff and merge (diff.ts), SSE reader (sse.ts),
+                once-per-frame text buffer (frameBuffer.ts), resumable uploads (uploader.ts)
   styles/       design tokens (from the Lumi asset pack), mixins, global styles
   test/         MSW pretend backend, fixtures, the no-outside-requests test
 ```

@@ -62,7 +62,7 @@ describe('Connect screen (Priya)', () => {
     const warn = vi.spyOn(console, 'warn');
     const { user } = renderApp('/connect', { connected: false });
     await fill(user, '127.0.0.1:8765', TOKEN);
-    expect(await screen.findByRole('heading', { name: 'Tasks', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'New chat', level: 1 })).toBeInTheDocument();
     expect(sessionStorage.getItem('lumi.token')).toBe(TOKEN);
     expect(JSON.stringify({ ...localStorage })).not.toContain(TOKEN);
     expect(window.location.href).not.toContain(TOKEN);
