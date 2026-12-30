@@ -97,3 +97,7 @@ xxhash==4.1.0
 zstandard==0.26.0
 aiosqlite==0.22.1                            # M7: needed by langgraph-checkpoint-sqlite
 sqlite-vec==0.1.9                            # M7: needed by langgraph-checkpoint-sqlite (not used by us)
+# A company AI gateway in the OpenAI format ([llm_gateway] in config.toml)
+langchain-openai==1.8.11
+openai==3.76.1
+tiktoken==0.14.0

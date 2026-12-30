@@ -155,6 +155,12 @@ assistant llm usage --by day                 # where the money went;  --explain:
   (`POST /api/v2/messages/{id}/feedback`) and cost. A file in `data/prompts/<name>.md` replaces a
   built-in prompt.
 * **Keys** are never stored, logged or returned: providers only say `key_present`.
+* **A company AI gateway** (one key, one address, OpenAI format, model names like
+  `@anthropic/claude-opus-5-5`): uncomment `[llm_gateway]` at the end of `config.toml` with its
+  `base_url` and `models`, put its key in `.env` as `LLM_GATEWAY_API_KEY=...`, point
+  `llm_summary_model` and `llm_fallback_order` at gateway models, and restart. The models join the
+  catalog with the matching Claude prices; with no `ANTHROPIC_API_KEY` the default model moves to
+  the gateway's copy (`assistant llm models` shows it).
 
 Rules and reasons: `docs/m5-design.md`.
 

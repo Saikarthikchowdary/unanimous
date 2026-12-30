@@ -137,6 +137,7 @@ def _add_llm(services: Services, settings: Settings, settings_provider, llm_slee
     services.memories.settings = settings_provider
     services.llm_registry = ProviderRegistry()
     services.catalog = Catalog(services.store, services.llm_registry, settings_provider)
+    services.catalog.sync_gateway()         # [llm_gateway] in config.toml, if any
     services.gateway = Gateway(services.store, services.catalog, services.llm_registry, settings_provider,
                                sleep=llm_sleep or time.sleep)
     services.assistants = AssistantService(services, services.gateway, services.catalog, settings_provider,

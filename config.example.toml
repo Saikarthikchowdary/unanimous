@@ -150,3 +150,17 @@ memory_duplicate_overlap = 0.8
 # documents = ["work"]
 # tables = ["work"]
 # research = ["work", "personal"]
+
+# A company AI gateway that speaks the OpenAI format (one key, one address, many models). RESTART needed.
+# Its key goes in .env under key_env (never here). At start-up the gateway and these models join the
+# model catalog; a name ending in a known model ("@anthropic/claude-opus-5-5") gets that model's prices.
+# If ANTHROPIC_API_KEY is not set, the default model moves to the gateway's copy of it. Point the
+# small model and the fallbacks at the gateway too (ABOVE [workspaces]):
+#   llm_summary_model = "@anthropic/claude-haiku-5-5"
+#   llm_fallback_order = ["@anthropic/claude-sonnet-5-5", "@anthropic/claude-haiku-5-5"]
+# Uncomment to use:
+# [llm_gateway]
+# name = "gateway"
+# base_url = "https://ai-gateway.example.com/v1"
+# key_env = "LLM_GATEWAY_API_KEY"
+# models = ["@anthropic/claude-opus-5-5", "@anthropic/claude-sonnet-5-5", "@anthropic/claude-haiku-5-5"]

@@ -5,6 +5,9 @@ Kinds of provider:
   langchain  any other provider LangChain supports, through init_chat_model: add its package
              (e.g. `pip install langchain-openai`), its key to .env, and a provider row with
              package="langchain_openai", key_env="OPENAI_API_KEY". Nothing in the code changes.
+  openai_compatible
+             a company AI gateway that speaks the OpenAI format ([llm_gateway] in config.toml):
+             langchain-openai pointed at the gateway's address, with the gateway's key from .env
   fake       scripted models for tests and demos (register_fake); they never leave the machine
 
 The provider's own retries are switched off (max_retries=0): the gateway does all retrying itself,
@@ -18,7 +21,8 @@ from pydantic import SecretStr
 from assistant.llm.errors import NoKey, ProviderUnavailable
 from assistant.llm.keys import get_key
 
-KINDS = ("anthropic", "langchain", "fake")
+KINDS = ("anthropic", "langchain", "openai_compatible", "fake")
+PACKAGE_OF = {"anthropic": "langchain_anthropic", "openai_compatible": "langchain_openai"}
 
 
 class ProviderRegistry:
@@ -34,7 +38,7 @@ class ProviderRegistry:
             return "disabled", f"provider {provider['name']!r} is switched off"
         if provider["kind"] == "fake" and provider["name"] not in self._fakes:
             return "not_installed", f"no scripted model registered for {provider['name']!r}"
-        package = provider.get("package") or ("langchain_anthropic" if provider["kind"] == "anthropic" else None)
+        package = provider.get("package") or PACKAGE_OF.get(provider["kind"])
         package = None if provider["kind"] == "fake" else package
         if package and importlib.util.find_spec(package) is None:
             return "not_installed", f"package {package!r} is not installed (pip install {package.replace('_', '-')})"
@@ -62,6 +66,15 @@ class ProviderRegistry:
             if settings.llm_effort:
                 options["effort"] = settings.llm_effort
             return ChatAnthropic(**options)
+        if provider["kind"] == "openai_compatible":
+            from langchain_openai import ChatOpenAI
+
+            gateway = settings.llm_gateway
+            if gateway is None or gateway.name != provider["name"]:
+                raise ProviderUnavailable(f"no [llm_gateway] address in config.toml for {provider['name']!r}")
+            return ChatOpenAI(model=model["id"], base_url=gateway.base_url, api_key=SecretStr(key) if key else None,
+                              max_retries=0, timeout=settings.llm_timeout_seconds,
+                              max_tokens=settings.llm_max_output_tokens, stream_usage=True)
         if provider["kind"] == "langchain":
             if provider.get("package") and importlib.util.find_spec(provider["package"]) is None:
                 raise ProviderUnavailable(f"package {provider['package']!r} is not installed")

@@ -163,7 +163,7 @@ def build_llm_router() -> APIRouter:
     def list_models(request: Request, provider: str | None = None):
         return json_response(200, services(request).catalog.models(provider))
 
-    @router.get("/llm/models/{model_id}", tags=["llm"], summary="One model")
+    @router.get("/llm/models/{model_id:path}", tags=["llm"], summary="One model")
     def get_model(request: Request, model_id: str):
         catalog = services(request).catalog
         return json_response(200, catalog.describe_model(catalog.model(model_id)))
@@ -172,7 +172,7 @@ def build_llm_router() -> APIRouter:
     def add_model(request: Request, body: ModelCreate):
         return json_response(201, services(request).catalog.add_model(_dump(body)))
 
-    @router.patch("/llm/models/{model_id}", tags=["llm"],
+    @router.patch("/llm/models/{model_id:path}", tags=["llm"],
                   summary="Change a model's prices, tier, or switch it off (not while it is in use)")
     def change_model(request: Request, model_id: str, body: ModelChange):
         return json_response(200, services(request).catalog.update_model(model_id, _dump(body)))

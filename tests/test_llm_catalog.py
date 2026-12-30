@@ -36,9 +36,9 @@ def test_a_provider_stores_only_the_name_of_its_key_variable(llm):
     refused = llm.client.post("/api/v2/llm/providers", json={"name": "openai", "package": "langchain_openai",
                                                              "key_env": "sk-proj-abc123def456ghi789"})
     assert refused.status_code == 422
-    added = llm.client.post("/api/v2/llm/providers", json={"name": "openai", "package": "langchain_openai",
-                                                           "key_env": "OPENAI_API_KEY"}).json()
-    assert added["available"] is False                      # langchain-openai is not installed here
+    added = llm.client.post("/api/v2/llm/providers", json={"name": "mistralai", "package": "langchain_mistralai",
+                                                           "key_env": "MISTRAL_API_KEY"}).json()
+    assert added["available"] is False                      # langchain-mistralai is not installed here
     assert "not installed" in added["problem"]
 
 

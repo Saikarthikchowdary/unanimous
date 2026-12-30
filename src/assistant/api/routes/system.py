@@ -241,9 +241,7 @@ def build_system_router() -> APIRouter:
         catalog = getattr(svc, "catalog", None)
         return json_response(200, {
             "version": API_VERSION, "api": "v2", "time_zone": current.timezone, "user_name": current.user_name,
-            "llm": {"key_present": current.anthropic_api_key is not None,
-                    "key_env": "ANTHROPIC_API_KEY",
-                    "default_model": catalog.default_model() if catalog else None},
+            "llm": _key_status(current, catalog),
             "cost_today_usd": cost_today, "today": today.isoformat(),
             # UI M8: the dry-run banner and the approvals badge
             "dry_run": svc.trust.dry_run()["on"] if getattr(svc, "trust", None) else False,
@@ -366,3 +364,18 @@ def build_system_router() -> APIRouter:
         return json_response(200, request.app.state.services.boundary.locate(body.path))
 
     return router
+
+
+def _key_status(current, catalog) -> dict:
+    """Whether the key of the default model's provider is set (ANTHROPIC_API_KEY, or the gateway's key)."""
+    if catalog is None:
+        return {"key_present": current.anthropic_api_key is not None, "key_env": "ANTHROPIC_API_KEY",
+                "default_model": None}
+    from assistant.llm.keys import get_key
+
+    default = catalog.default_model()
+    model = catalog.llm.model(default)
+    provider = catalog.llm.provider(model["provider"]) if model else None
+    key_env = (provider or {}).get("key_env") or "ANTHROPIC_API_KEY"
+    present = current.anthropic_api_key is not None if key_env == "ANTHROPIC_API_KEY" else get_key(key_env) is not None
+    return {"key_present": present, "key_env": key_env, "default_model": default}

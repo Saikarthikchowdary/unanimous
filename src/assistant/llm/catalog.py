@@ -8,6 +8,7 @@ Checks before switching to a model (the default, an assistant's model, or one as
         current one's.
 """
 
+import logging
 import re
 from decimal import Decimal, InvalidOperation
 
@@ -16,13 +17,14 @@ from assistant.llm.providers import KINDS
 from assistant.services.errors import ConfirmationRequired, InUse, InvalidInput, ModelUnavailable, NotFound
 from assistant.storage import DataValidationError, NotFoundError
 
-MODEL_ID = re.compile(r"^[A-Za-z0-9._:/-]{1,100}$")
+MODEL_ID = re.compile(r"^[A-Za-z0-9@._:/-]{1,100}$")
 PROVIDER_NAME = re.compile(r"^[a-z0-9_-]{1,40}$")
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,99}$")
 PRICE_FIELDS = ("input_price", "output_price", "cache_read_price", "cache_write_price")
 MODEL_FIELDS = {"display_name", "tier", *PRICE_FIELDS, "long_context", "context_window", "enabled",
                 "price_checked_on", "notes"}
 ASSISTANT_KEY = "assistant_model:"
+logger = logging.getLogger(__name__)
 
 
 def _price(name: str, value) -> str:
@@ -54,6 +56,49 @@ class Catalog:
         for provider in self.llm.providers():
             if provider.get("key_env"):
                 get_key(provider["key_env"])
+
+    def sync_gateway(self) -> list[str]:
+        """[llm_gateway] in config.toml: add the gateway and its models to the catalog (at start-up).
+        A model whose name ends with a known model's id ("@anthropic/claude-opus-5-5") gets that
+        model's tier and prices. If the default model cannot be used (e.g. no ANTHROPIC_API_KEY) and
+        the gateway can, the default moves to the gateway's copy of it. Returns the models added."""
+        gateway = self.settings().llm_gateway
+        if gateway is None:
+            return []
+        values = {"kind": "openai_compatible", "package": "langchain_openai", "key_env": gateway.key_env}
+        provider = self.llm.provider(gateway.name)
+        if provider is None:
+            self.llm.add_provider({"name": gateway.name, "enabled": True, **values})
+        elif provider["kind"] != "openai_compatible":
+            logger.warning("[llm_gateway] name %r is already used by another provider; choose another name",
+                           gateway.name)
+            return []
+        elif any(provider.get(key) != value for key, value in values.items()):
+            self.llm.update_provider(gateway.name, values)
+        known = {m["id"]: m for m in self.llm.models() if m["provider"] != gateway.name}
+        added = []
+        for model_id in gateway.models:
+            if self.llm.model(model_id) is not None:
+                continue
+            base = known.get(model_id.rsplit("/", 1)[-1])
+            if base:
+                model = {key: base[key] for key in ("tier", *PRICE_FIELDS, "long_context", "context_window",
+                                                    "price_checked_on")}
+                model.update(display_name=f"{base['display_name']} (via {gateway.name})",
+                             notes=f"prices copied from {base['id']}; check them with your gateway's owner")
+            else:
+                model = {"tier": 3, "input_price": "0", "output_price": "0", "context_window": 200_000,
+                         "display_name": model_id,
+                         "notes": "price unknown: set it with PATCH /api/v2/llm/models so costs are counted"}
+            self.add_model({"id": model_id, "provider": gateway.name, "enabled": True, **model})
+            added.append(model_id)
+        current = self.default_model()
+        if self.problem(current)[0] is not None:
+            same = [m for m in gateway.models if m.rsplit("/", 1)[-1] == current] + list(gateway.models)
+            if self.problem(same[0])[0] is None:
+                self.llm.set_state("default_model", same[0])
+                logger.info("default model %s cannot be used; now %s (through %s)", current, same[0], gateway.name)
+        return added
 
     # ---------------- reading ----------------
 

@@ -62,6 +62,33 @@ class HookConfig(BaseModel):
         return values
 
 
+class LlmGatewayConfig(BaseModel):
+    """A company AI gateway that speaks the OpenAI format (one key, one address, many models).
+    Example in config.toml (the key itself goes in .env under key_env):
+
+        [llm_gateway]
+        base_url = "https://ai-gateway.example.com/v1"
+        key_env = "LLM_GATEWAY_API_KEY"
+        models = ["@anthropic/claude-opus-5-5", "@anthropic/claude-haiku-5-5"]
+
+    At start-up the gateway and its models are added to the model catalog (prices and tiers are
+    copied from the matching Claude model when the name ends with one)."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(default="gateway", pattern=r"^[a-z0-9_-]{1,40}$")
+    base_url: str = Field(pattern=r"^https?://[^\s]+$")
+    key_env: str = Field(default="LLM_GATEWAY_API_KEY", pattern=r"^[A-Z][A-Z0-9_]{1,99}$")
+    models: list[str] = Field(min_length=1)
+
+    @field_validator("models")
+    @classmethod
+    def _model_names(cls, value: list[str]) -> list[str]:
+        for name in value:
+            if not re.match(r"^[A-Za-z0-9@._:/-]{1,100}$", name):
+                raise ValueError(f"model {name!r}: letters, digits and @ . _ : / - only")
+        return value
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -106,6 +133,7 @@ class Settings(BaseModel):
     llm_context_tokens: int = Field(default=8000, ge=500, le=500_000)     # conversation history sent, at most
     llm_summary_model: str = "claude-haiku-5-5"                           # shortens long conversations
     llm_warn_price_ratio: float = Field(default=1.5, ge=1.0, le=100.0)    # "notably more expensive"
+    llm_gateway: LlmGatewayConfig | None = None    # a company AI gateway (OpenAI format); see config.example.toml
     # --- M6: knowledge and RAG (see docs/m6-design.md) ---
     kb_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"   # meaning-based search (local)
     kb_reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"      # re-ranks what was found (local)
@@ -147,7 +175,7 @@ class Settings(BaseModel):
     @classmethod
     def _model_names(cls, values: list[str]) -> list[str]:
         for value in values:
-            if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,100}", value):
+            if not re.fullmatch(r"[A-Za-z0-9@._:/-]{1,100}", value):
                 raise ValueError(f"not a model id: {value!r}")
         return values
 
